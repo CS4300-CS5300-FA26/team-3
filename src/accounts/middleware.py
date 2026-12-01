@@ -5,6 +5,18 @@ from django.shortcuts import resolve_url
 from django.urls import is_valid_path
 
 
+class DropNulSessionCookieMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        # Cookie parsing can decode "\000" to a NUL byte, which PostgreSQL rejects
+        # in the session lookup. No real session key has one, so ignore the cookie.
+        if "\x00" in request.COOKIES.get(settings.SESSION_COOKIE_NAME, ""):
+            del request.COOKIES[settings.SESSION_COOKIE_NAME]
+        return self.get_response(request)
+
+
 class RequireSignInMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
