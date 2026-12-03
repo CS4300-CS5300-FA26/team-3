@@ -23,7 +23,8 @@ Keep validation results and execution history out of this record.
   which returned a 500 error.
   The limit is checked in the [forms](../src/transactions/views.py), so existing
   transactions are unchanged; one with a later date needs an allowed date before
-  an edit can be saved.
+  an edit can be saved. A payment that would move a schedule past December 31,
+  2100 is saved, and the schedule keeps its due date.
 - PostgreSQL rejects NUL bytes in text. The [dashboard](../src/accounts/dashboard.py)
   ignores a category filter that contains one. [Middleware](../src/accounts/middleware.py)
   ignores a session cookie that contains one, so the visitor is treated as signed out.

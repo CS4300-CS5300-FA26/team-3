@@ -22,6 +22,12 @@ Feature: Reject transaction input that would cause an error
       | weekly    | 9999-12-25 |
       | monthly   | 9999-12-01 |
 
+  Scenario: A payment on the last supported date keeps its schedule's due date
+    Given I have a monthly fixed expense due on 2100-12-31
+    When I try to save its payment dated 2100-12-31
+    Then the payment is saved
+    And its next due date is 2100-12-31
+
   Scenario: A category filter with a NUL byte is ignored
     When I filter the dashboard by a category containing a NUL byte
     Then the dashboard loads without a category filter

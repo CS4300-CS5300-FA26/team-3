@@ -102,15 +102,17 @@ def _advance_paid_fixed_schedule(expense):
     schedule = matches[0]
     due = schedule.next_due_date
     if schedule.recurrence == Transaction.Recurrence.DAILY:
-        schedule.next_due_date = due + timedelta(days=1)
+        next_due = due + timedelta(days=1)
     elif schedule.recurrence == Transaction.Recurrence.WEEKLY:
-        schedule.next_due_date = due + timedelta(days=7)
+        next_due = due + timedelta(days=7)
     else:
         year = due.year + (due.month == 12)
         month = due.month % 12 + 1
-        schedule.next_due_date = date(
-            year, month, min(due.day, monthrange(year, month)[1])
-        )
+        next_due = date(year, month, min(due.day, monthrange(year, month)[1]))
+    # The edit form rejects later due dates, so leave the schedule unchanged.
+    if next_due > MAX_ENTRY_DATE:
+        return
+    schedule.next_due_date = next_due
     schedule.save(update_fields=["next_due_date"])
 
 

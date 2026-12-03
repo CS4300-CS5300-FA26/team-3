@@ -131,15 +131,33 @@ class DateLimitTests(TestCase):
 
         self.assertContains(response, DATE_ERROR, status_code=422)
 
-    def test_last_allowed_date_saves_and_still_advances_its_schedule(self):
-        schedule = self.make_schedule(Transaction.Recurrence.MONTHLY, date(2100, 12, 31))
+    def test_payment_on_the_last_date_saves_and_leaves_its_schedule_unchanged(self):
+        # Advancing would store a due date the edit form then rejects.
+        for recurrence in (
+            Transaction.Recurrence.DAILY,
+            Transaction.Recurrence.WEEKLY,
+            Transaction.Recurrence.MONTHLY,
+        ):
+            with self.subTest(recurrence=recurrence):
+                self.saved().delete()
+                schedule = self.make_schedule(recurrence, date(2100, 12, 31))
+                response = self.client.post(
+                    reverse("record_expense"), self.expense_data(date="2100-12-31"),
+                )
+                self.assertRedirects(response, reverse("record_expense"))
+                self.assertTrue(self.saved().filter(date=date(2100, 12, 31)).exists())
+                schedule.refresh_from_db()
+                self.assertEqual(schedule.next_due_date, date(2100, 12, 31))
+
+    def test_payment_still_advances_a_schedule_within_the_limit(self):
+        schedule = self.make_schedule(Transaction.Recurrence.MONTHLY, date(2100, 11, 30))
         response = self.client.post(
-            reverse("record_expense"), self.expense_data(date="2100-12-31"),
+            reverse("record_expense"), self.expense_data(date="2100-11-30"),
         )
 
         self.assertRedirects(response, reverse("record_expense"))
         schedule.refresh_from_db()
-        self.assertEqual(schedule.next_due_date, date(2101, 1, 31))
+        self.assertEqual(schedule.next_due_date, date(2100, 12, 30))
 
 
 class DashboardFilterTests(TestCase):

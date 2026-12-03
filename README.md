@@ -689,4 +689,7 @@ with 398 passing Django tests (8 skipped) and the Behave acceptance suite.
 
 **How we used the result:** Wrote the tests first and confirmed they failed for
 the expected reasons. Checked the date limit in the forms, because the code that
-advances schedules runs only after form validation.
+advances schedules runs only after form validation. After the automated PR review,
+the second model found that a payment on the last allowed date moved its schedule
+to a due date the edit form rejected. Changed the code to leave that schedule
+unchanged.

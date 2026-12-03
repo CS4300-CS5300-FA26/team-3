@@ -41,6 +41,14 @@ def try_fixed_expense(context, entry_date):
     save_fixed_expense(context, entry_date)
 
 
+@then("the payment is saved")
+def payment_saved(context):
+    assert context.response.status_code == 302, "The payment was not saved"
+    assert context.Transaction.objects.filter(
+        owner=context.student, recurrence="", description="Rent",
+    ).exists()
+
+
 @when("I filter the dashboard by a category containing a NUL byte")
 def filter_with_nul(context):
     from django.urls import reverse
