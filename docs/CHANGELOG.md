@@ -14,12 +14,13 @@ Keep validation results and execution history out of this record.
 
 ## Changes
 
-### 2026-12-01 — Reject input that caused server errors (PR pending)
+### 2026-12-01 — Reject input that caused server errors
 
-- [#94](https://github.com/CS4300-CS5300-FA26/team-3/issues/94), security finding F4.
-  Income dates, expense dates and next due
-  dates must be on or before December 31, 2100. Dates near year 9999 overflowed
-  the 30-day reminder window or the next due date, which returned a 500 error.
+- [#94](https://github.com/CS4300-CS5300-FA26/team-3/issues/94), security finding F4;
+  [PR #101](https://github.com/CS4300-CS5300-FA26/team-3/pull/101). Income dates,
+  expense dates and next due dates must be on or before December 31, 2100. Dates
+  near year 9999 overflowed the 30-day reminder window or the next due date,
+  which returned a 500 error.
   The limit is checked in the [forms](../src/transactions/views.py), so existing
   transactions are unchanged; one with a later date needs an allowed date before
   an edit can be saved.
