@@ -12,6 +12,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "budgetwise.settings")
 
 # Apply deployment settings before Django initializes; runserver is unaffected.
 settings.DEBUG = False
+settings.ENABLE_DJANGO_ADMIN = False
 settings.ALLOWED_HOSTS = ["budget-wise.dev"]
 settings.CSRF_TRUSTED_ORIGINS = ["https://budget-wise.dev"]
 settings.SECURE_SSL_REDIRECT = True
