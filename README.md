@@ -673,3 +673,23 @@ We integrated receipt scanning into the existing transaction workflow,
 validated supported image formats and upload limits, and ensured scanning
 does not automatically create an expense. We verified the implementation
 with 398 passing Django tests (8 skipped) and the Behave acceptance suite.
+
+### Sprint 4: Dec 1, 2026 — Input limits (Issue #94, security finding F4)
+
+**Tool:** Claude Code
+
+**What it helped with:**
+
+- Reproduced the date errors from the security report and found that the
+  dashboard category filter passed NUL bytes to the database.
+- Drafted the date limit, the filter check, the Django tests and the Behave
+  scenarios.
+- Reviewed the changes with a second model, which found that a session cookie
+  could also pass a NUL byte to the database. Drafted a fix and tests for it.
+
+**How we used the result:** Wrote the tests first and confirmed they failed for
+the expected reasons. Checked the date limit in the forms, because the code that
+advances schedules runs only after form validation. After the automated PR review,
+the second model found that a payment on the last allowed date moved its schedule
+to a due date the edit form rejected. Changed the code to leave that schedule
+unchanged.

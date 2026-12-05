@@ -30,6 +30,18 @@ from .models import Transaction
 from .spending import category_totals
 
 
+# Dates near year 9999 overflow the reminder window and the next due date.
+MAX_ENTRY_DATE = date(2100, 12, 31)
+
+
+def _validate_entry_date(value):
+    if value and value > MAX_ENTRY_DATE:
+        raise forms.ValidationError(
+            f"Enter a date on or before {MAX_ENTRY_DATE:%B} {MAX_ENTRY_DATE.day}, {MAX_ENTRY_DATE.year}."
+        )
+    return value
+
+
 class IncomeForm(forms.ModelForm):
     class Meta:
         model = Transaction
@@ -43,6 +55,9 @@ class IncomeForm(forms.ModelForm):
             "amount": {"min_value": "Amount must be greater than zero"},
             "description": {"required": "Enter an income source."},
         }
+
+    def clean_date(self):
+        return _validate_entry_date(self.cleaned_data["date"])
 
 
 EXPENSE_CATEGORIES = ["Housing", "Food", "Books", "Transportation", "Other"]
@@ -87,15 +102,17 @@ def _advance_paid_fixed_schedule(expense):
     schedule = matches[0]
     due = schedule.next_due_date
     if schedule.recurrence == Transaction.Recurrence.DAILY:
-        schedule.next_due_date = due + timedelta(days=1)
+        next_due = due + timedelta(days=1)
     elif schedule.recurrence == Transaction.Recurrence.WEEKLY:
-        schedule.next_due_date = due + timedelta(days=7)
+        next_due = due + timedelta(days=7)
     else:
         year = due.year + (due.month == 12)
         month = due.month % 12 + 1
-        schedule.next_due_date = date(
-            year, month, min(due.day, monthrange(year, month)[1])
-        )
+        next_due = date(year, month, min(due.day, monthrange(year, month)[1]))
+    # The edit form rejects later due dates, so leave the schedule unchanged.
+    if next_due > MAX_ENTRY_DATE:
+        return
+    schedule.next_due_date = next_due
     schedule.save(update_fields=["next_due_date"])
 
 
@@ -156,6 +173,12 @@ class ExpenseForm(forms.ModelForm):
             self.data = self.data.copy()
             for name in ("recurrence", "next_due_date", "reminder_days"):
                 self.data[self.add_prefix(name)] = ""
+
+    def clean_date(self):
+        return _validate_entry_date(self.cleaned_data["date"])
+
+    def clean_next_due_date(self):
+        return _validate_entry_date(self.cleaned_data["next_due_date"])
 
     def clean_description(self):
         description = self.cleaned_data["description"]
