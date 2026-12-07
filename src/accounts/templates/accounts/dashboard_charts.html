@@ -6,7 +6,7 @@
     {% for row in categories %}
         <li><a class="category-link" href="{{ row.url }}" aria-label="{{ row.category }}: ${{ row.total|floatformat:2 }}, {{ row.share }}% of spending. Show expenses.">
             <span class="category-name">{{ row.category }}</span>
-            <span class="bar-track" aria-hidden="true"><span class="bar" style="display: block; width: {{ row.width }}%"></span></span>
+            <svg class="bar-track" aria-hidden="true"><rect width="{{ row.width }}%" height="100%" rx="4"/></svg>
             <span class="category-amount">${{ row.total|floatformat:2 }}<small class="visually-hidden">{{ row.share }}% of total</small></span>
         </a></li>
     {% empty %}

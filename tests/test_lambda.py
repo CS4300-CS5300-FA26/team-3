@@ -1,6 +1,5 @@
-"""Check the private deployment event without AWS or a real database."""
+"""Exercise BudgetWise’s Lambda entry point with local requests and test data."""
 import os
-from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
@@ -10,7 +9,7 @@ import unittest
 
 class LambdaTests(unittest.TestCase):
     def test_https_headers_and_nonce(self):
-        self.run_gateway_script("""
+        self.run_lambda_script("""
 import re
 previous = None
 for _ in range(2):
@@ -19,6 +18,7 @@ for _ in range(2):
     headers = response["headers"]
     assert headers.get("strict-transport-security") == "max-age=31536000; includeSubDomains", headers.keys()
     policy = headers["content-security-policy"]
+    assert "'unsafe-inline'" not in policy, policy
     nonce = re.search(r"'nonce-([^']+)'", policy)[1]
     assert f"script-src 'self' 'nonce-{nonce}'" in policy
     assert re.findall(r'<script[^>]*>', response["body"]) == [f'<script nonce="{nonce}">']
@@ -28,7 +28,7 @@ for _ in range(2):
 """)
 
     def test_cloudflare_identity_requires_origin_authentication(self):
-        self.run_gateway_script("""
+        self.run_lambda_script("""
 from unittest.mock import patch
 
 headers = event["headers"]
@@ -51,8 +51,7 @@ with patch.object(lambda_entry, "http_handler") as http:
 """, origin_auth="test-origin-auth")
 
     def test_visitors_at_one_edge_have_separate_sign_in_budgets(self):
-        with TemporaryDirectory() as directory:
-            self.run_gateway_script("""
+        self.run_lambda_script("""
 from http.cookies import SimpleCookie
 from urllib.parse import urlencode
 from django.core.management import call_command
@@ -76,14 +75,17 @@ for index in range(11):
 
 headers["cf-connecting-ip"] = "198.51.100.2"
 assert lambda_entry.handler(event, None)["statusCode"] == 200
-""", origin_auth="test-origin-auth", database=str(Path(directory) / "db.sqlite3"))
+""", origin_auth="test-origin-auth")
 
-    def run_gateway_script(self, script, origin_auth="", database=":memory:"):
+    def run_lambda_script(self, script, origin_auth=""):
         env = dict(os.environ, DJANGO_SETTINGS_MODULE="budgetwise.settings",
                    DJANGO_SECRET_KEY="local-test-only-" * 5, DB_HOST="",
-                   BUDGETWISE_ORIGIN_AUTH=origin_auth, LAMBDA_TEST_DB=database,
+                   BUDGETWISE_ORIGIN_AUTH=origin_auth,
                    PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
-        result = subprocess.run([sys.executable, "-c", """
+        # Isolate production settings and share a disposable database across ASGI threads.
+        with TemporaryDirectory() as directory:
+            env["LAMBDA_TEST_DB"] = str(Path(directory) / "db.sqlite3")
+            result = subprocess.run([sys.executable, "-c", """
 import os
 from django.conf import settings
 settings.DATABASES["default"]["NAME"] = os.environ["LAMBDA_TEST_DB"]
@@ -99,18 +101,7 @@ event = {
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_signed_in_student_cannot_reach_production_admin(self):
-        # Use a disposable database in the child process so authentication is
-        # real without touching a developer's local SQLite database.
-        with TemporaryDirectory() as directory:
-            env = dict(os.environ, DJANGO_SETTINGS_MODULE="budgetwise.settings",
-                       DJANGO_SECRET_KEY="local-test-only-" * 5, DB_HOST="",
-                       F1_TEST_DB=str(Path(directory) / "db.sqlite3"),
-                       PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
-            result = subprocess.run([sys.executable, "-c", '''
-import os
-from django.conf import settings
-settings.DATABASES["default"]["NAME"] = os.environ["F1_TEST_DB"]
-import lambda_entry
+        self.run_lambda_script("""
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client
@@ -125,17 +116,10 @@ host = {"secure": True, "HTTP_HOST": "budget-wise.dev"}
 client.force_login(user)
 assert client.get("/admin/", **host).status_code == 404
 assert client.get("/admin/auth/user/", **host).status_code == 404
-'''], env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
+""")
 
     def test_production_admin_routes_are_unavailable(self):
-        # Import Lambda in a child process: its production settings must not
-        # leak into the local-development tests in this process.
-        env = dict(os.environ, DJANGO_SETTINGS_MODULE="budgetwise.settings",
-                   DJANGO_SECRET_KEY="local-test-only-" * 5, DB_HOST="",
-                   PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
-        result = subprocess.run([sys.executable, "-c", '''
-import lambda_entry
+        self.run_lambda_script("""
 from django.test import Client
 
 client = Client()
@@ -148,18 +132,11 @@ response = client.post("/admin/login/", {
 }, **host)
 assert response.status_code == 404, response.status_code
 assert client.get("/sign-in/", **host).status_code == 200
-'''], env=env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+""")
 
     def test_database_probe_and_public_request_separation(self):
-        # Import the production entry point in isolation so its settings
-        # overrides cannot change settings for other Django tests.
-        env = dict(os.environ, DJANGO_SETTINGS_MODULE="budgetwise.settings",
-                   DJANGO_SECRET_KEY="local-test-only-" * 5, DB_HOST="",
-                   PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
-        result = subprocess.run([sys.executable, "-c", '''
+        self.run_lambda_script("""
 from unittest.mock import MagicMock, patch
-import lambda_entry
 
 db = MagicMock()
 db.vendor = "postgresql"
@@ -183,21 +160,20 @@ with patch.object(lambda_entry, "connection", db):
     else:
         raise AssertionError("Deployment check accepted SQLite")
     db.close.assert_called_once()
-'''], env=env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+""")
 
-    def test_signin_source_address_comes_from_gateway_not_forwarded_header(self):
-        from django.core.handlers.asgi import ASGIRequest
-        from mangum.handlers.api_gateway import HTTPGateway
+    def test_rollout_uses_gateway_ip_and_strips_origin_credential(self):
+        self.run_lambda_script("""
+from unittest.mock import patch
 
-        event = {
-            "version": "2.0", "rawQueryString": "",
-            "headers": {"host": "example.com", "x-forwarded-for": "198.51.100.1"},
-            "requestContext": {"http": {
-                "method": "POST", "path": "/sign-in/", "sourceIp": "192.0.2.1",
-            }},
-        }
-        scope = HTTPGateway(event, None, {"api_gateway_base_path": "/"}).scope
-        request = ASGIRequest(scope, BytesIO())
-        self.assertEqual(request.META["REMOTE_ADDR"], "192.0.2.1")
-        self.assertEqual(request.META["HTTP_X_FORWARDED_FOR"], "198.51.100.1")
+event["headers"].update({
+    "CF-Connecting-IP": "198.51.100.1",
+    "X-Forwarded-For": "198.51.100.2",
+    "X-BudgetWise-Origin-Auth": "staged-origin-auth",
+})
+with patch.object(lambda_entry, "http_handler") as http:
+    lambda_entry.handler(event, None)
+forwarded = http.call_args.args[0]
+assert forwarded["requestContext"]["http"]["sourceIp"] == "192.0.2.1"
+assert all(key.lower() != "x-budgetwise-origin-auth" for key in forwarded["headers"])
+""")

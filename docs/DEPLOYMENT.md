@@ -80,8 +80,9 @@ archive. The scanner disables automatic SDK retries and sets `store=False`.
   and a valid visitor IP. Until then, the app continues using API Gateway's
   source IP for limits. IAM-authenticated health and reminder events are separate.
 - Check the public HTTP redirect, the HTTPS sign-in headers, and the sign-in
-  and dashboard flows. For an origin-auth rollback, restore the previous Lambda
-  alias target before disabling the Cloudflare rule. Clear the staged Lambda
+  and dashboard flows. For an origin-auth rollback, restore the Lambda version from the first
+  step, which strips the credential with enforcement disabled. Disable the
+  Cloudflare rule before rolling back further. Clear the staged Lambda
   environment variable before the next deploy if origin auth must stay disabled.
 
 ## Database

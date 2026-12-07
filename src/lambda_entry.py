@@ -30,8 +30,6 @@ settings.SECURE_CSP = {
     "object-src": [CSP.NONE],
     "script-src": [CSP.SELF, CSP.NONCE],
     "style-src": [CSP.SELF, CSP.NONCE],
-    # Chart bars use inline widths calculated from server-side numeric totals.
-    "style-src-attr": [CSP.UNSAFE_INLINE],
 }
 settings.SESSION_COOKIE_SECURE = True
 settings.CSRF_COOKIE_SECURE = True
