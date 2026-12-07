@@ -710,3 +710,21 @@ the expected reasons. Used one limit for schedules and emails, so the email limi
 never holds back reminders for students within the schedule limit. Removed the
 SQLite lock temporarily, and the simultaneous-save test failed with a database
 lock error.
+
+### Sprint 4: Dec 6, 2026 — Production admin routes (Issue #96, security finding F1)
+
+**Tool:** Codex
+
+**What it helped with:**
+
+- Reviewed the security report and issue acceptance criteria for the public
+  Django admin login.
+- Drafted the production routing change, regression tests, Behave scenarios,
+  and deployment documentation.
+- Checked Noah's PR review feedback against issue #96 and the latest `main`
+  before preparing the follow-up work.
+
+**How we used the result:** Kept the admin route available for local development
+while removing it from the Lambda deployment. Verified the production route and
+normal sign-in behavior with focused tests and acceptance scenarios, then used
+the review feedback to cover signed-in access and record the deployment limit.
