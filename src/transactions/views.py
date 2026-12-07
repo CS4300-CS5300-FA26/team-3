@@ -26,6 +26,7 @@ from accounts.spending_summary import (
 
 from .services.receipt_scanner import scan_receipt
 from .receipt_limits import claim_receipt_request
+from .schedule_limits import SCHEDULE_LIMIT_ERROR, can_save_schedule
 from .models import Transaction
 from .spending import category_totals
 
@@ -275,9 +276,13 @@ def record_expense(request):
         expense.kind = Transaction.Kind.EXPENSE
         expense.owner = request.user
         with transaction.atomic():
-            expense.save()
-            _advance_paid_fixed_schedule(expense)
-        return _saved_response(request, "Expense saved.", "record_expense")
+            allowed = can_save_schedule(expense)
+            if allowed:
+                expense.save()
+                _advance_paid_fixed_schedule(expense)
+        if allowed:
+            return _saved_response(request, "Expense saved.", "record_expense")
+        form.add_error("recurrence", SCHEDULE_LIMIT_ERROR)
 
     return _form_response(request, form, "expense", "transactions/record_expense.html")
 
@@ -288,7 +293,7 @@ def record_expense(request):
 @login_required
 def edit_transaction(request, pk):
     # Only the owner can edit a real transaction.
-    transaction = get_object_or_404(
+    entry = get_object_or_404(
         Transaction,
         pk=pk,
         owner=request.user,
@@ -297,31 +302,36 @@ def edit_transaction(request, pk):
 
     form_class = (
         IncomeForm
-        if transaction.kind == Transaction.Kind.INCOME
+        if entry.kind == Transaction.Kind.INCOME
         else ExpenseForm
     )
 
     if request.method == "POST":
-        form = form_class(request.POST, instance=transaction)
+        form = form_class(request.POST, instance=entry)
 
         if form.is_valid():
             edited = form.save(commit=False)
-            # Preserve command-managed fields that may have changed since this edit loaded.
-            edited.save(update_fields=form.fields)
-            return _saved_response(request, "Transaction updated.", "dashboard")
+            with transaction.atomic():
+                allowed = can_save_schedule(edited)
+                if allowed:
+                    # Preserve command-managed fields that may have changed since this edit loaded.
+                    edited.save(update_fields=form.fields)
+            if allowed:
+                return _saved_response(request, "Transaction updated.", "dashboard")
+            form.add_error("recurrence", SCHEDULE_LIMIT_ERROR)
     else:
         initial = {}
 
         # The expense form expects "fixed"/"variable", not a Boolean.
-        if transaction.kind == Transaction.Kind.EXPENSE:
+        if entry.kind == Transaction.Kind.EXPENSE:
             initial["is_fixed"] = (
-                "fixed" if transaction.is_fixed else "variable"
+                "fixed" if entry.is_fixed else "variable"
             )
 
-        form = form_class(instance=transaction, initial=initial)
+        form = form_class(instance=entry, initial=initial)
 
     return _form_response(
-        request, form, transaction.kind, "transactions/edit_transaction.html", transaction,
+        request, form, entry.kind, "transactions/edit_transaction.html", entry,
     )
 
 
