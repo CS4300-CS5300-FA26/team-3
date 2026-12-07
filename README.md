@@ -693,3 +693,20 @@ advances schedules runs only after form validation. After the automated PR revie
 the second model found that a payment on the last allowed date moved its schedule
 to a due date the edit form rejected. Changed the code to leave that schedule
 unchanged.
+
+### Sprint 4: Dec 1, 2026 — Reminder email limits (Issue #95, security finding F6)
+
+**Tool:** Claude Code
+
+**What it helped with:**
+
+- Reproduced the reminder email finding from the security report.
+- Drafted the schedule limit, the email limit per run, the Django tests and the
+  Behave scenarios.
+- Reviewed the changes with a second model.
+
+**How we used the result:** Wrote the tests first and confirmed they failed for
+the expected reasons. Used one limit for schedules and emails, so the email limit
+never holds back reminders for students within the schedule limit. Removed the
+SQLite lock temporarily, and the simultaneous-save test failed with a database
+lock error.
