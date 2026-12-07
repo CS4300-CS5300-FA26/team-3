@@ -22,7 +22,7 @@ src/
 ├── budgetwise/                   Settings and root URLs
 │   └── db/aurora/                PostgreSQL IAM backend
 ├── transactions/                 Transaction recording/editing/deletion and category totals
-└── lambda_entry.py               API Gateway/Lambda adapter
+└── lambda_entry.py               API Gateway adapter, trusted visitor IP, production security headers
 tests/                            Unit and integration tests
 features/                         Behave acceptance scenarios by issue
 .github/dependabot.yml            Weekly Python and GitHub Actions update PRs
@@ -38,7 +38,6 @@ Feature routes below are relative to `src/`; test names map to
 | Feature | Owners and shared boundaries | Tests / scenarios |
 | --- | --- | --- |
 | Account / shell | `accounts/views.py`; Account edits thresholds, dashboard reads them. Recovery shares `accounts/recovery.py` admission. Shell: `accounts/templates/accounts/base.html`; 404: `accounts/templates/404.html`. | `account_settings` |
-| Public account limits / browser headers | `lambda_entry.py` authenticates the Cloudflare origin header before translating the visitor IP and sets HSTS/CSP. Django admits requests in `accounts/lockout.py`, `accounts/signup.py`, and `accounts/recovery.py`. See [Cloudflare rollout](docs/DEPLOYMENT.md#cloudflare-and-browser-security). | Tests `lambda`, `signup`, `password_reset_views`; scenario `account_request_limits` |
 | Transaction forms / dialogs | `transactions/views.py` owns validation/save for pages and dialogs. Under `transactions/templates/transactions/`, `transaction_form.html` and `expense_fields.html` share fields; `dialog_script.html` owns dialog lifecycle, `expense_script.html` schedule/scan controls. | `transaction_dialogs` |
 | Input limits | `transactions/views.py` owns the latest allowed date. `accounts/dashboard.py` ignores category filters with NUL bytes, and `accounts/middleware.py` ignores session cookies with them. | `input_limits` |
 | Dashboard exploration | `accounts/dashboard.py` builds monthly data and filter links; `transactions/spending.py` shares category ranking with the fallback page. | `dashboard_exploration` |

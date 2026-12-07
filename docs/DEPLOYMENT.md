@@ -20,12 +20,8 @@ format 2.0 and invokes the `live` alias of Lambda function `budgetwise` in
 | Temporary storage | 512 MB |
 | Package | ZIP |
 
-API Gateway also has a 30-second integration timeout.
-[`src/lambda_entry.py`](../src/lambda_entry.py) adapts requests through Mangum,
-disables Django debug output, restricts the host to `budget-wise.dev`, and
-requires HTTPS and secure cookies. It also disables Django admin before the URL
-configuration loads, so `/admin/` and `/admin/login/` return 404 in production;
-local development retains the admin route. Application dates use `America/Denver`.
+API Gateway times out after 30 seconds. The [Lambda entry point](../src/lambda_entry.py)
+applies production settings and disables the public Django admin.
 
 ## Environment configuration
 
@@ -42,7 +38,7 @@ Keep keys and database hostnames out of source control.
 | `DB_USER` | `budgetwise_app` |
 | `AWS_REGION` | `us-east-1` (provided by Lambda) |
 | `RESEND_API_KEY` | Sending-only key restricted to `budget-wise.dev` |
-| `BUDGETWISE_ORIGIN_AUTH` | Optional until Cloudflare is configured. Random shared origin credential. |
+| `BUDGETWISE_ORIGIN_AUTH` | Shared secret for the Cloudflare request-header rule below. |
 | `SIGNUP_BASE_URL` | Account email link origin; defaults to `https://budget-wise.dev` |
 | `OPENAI_API_KEY` | Application key shared by spending explanations and receipt scanning |
 | `OPENAI_SPENDING_SUMMARY_MODEL` | Optional; defaults to `gpt-6-luna` |
@@ -50,40 +46,21 @@ Keep keys and database hostnames out of source control.
 
 The GitHub AI-review secret is separate from the application's OpenAI key.
 Leave `OPENAI_RESPONSES_URL` unset to use the standard OpenAI endpoint.
-
-Spending explanations use a 10-second provider timeout; receipt scans use
-20 seconds. Both share the HTTP request budget with database and application
-processing. Each feature has a separate database-backed limit of five requests
-per student and 100 overall per rolling hour; failed provider calls count.
-
-Receipt uploads accept JPEG, PNG and WebP images up to 4 MiB and 20 million
-pixels. The size limit leaves room for base64 encoding within Lambda's
-[6 MB synchronous request limit](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html).
-Images use temporary files that are removed after processing; there is no receipt
-archive. The scanner disables automatic SDK retries and sets `store=False`.
+Keep receipt uploads within 4 MiB to leave room for base64 encoding in
+Lambda’s 6 MB synchronous payload limit.
 
 ## Cloudflare and browser security
 
-- Enable **Always Use HTTPS** for the BudgetWise zone. The Lambda application
-  sets HSTS on HTTPS responses and sends a CSP with per-response nonces for
-  inline scripts and style blocks. Keep Cloudflare from caching or rewriting
-  the application's HTML so the header and page stay in sync.
-- Deploy the Lambda code with `BUDGETWISE_ORIGIN_AUTH` unset first. In the
-  Cloudflare zone, create a request-header transform matching
-  `http.host eq "budget-wise.dev"`. Use **Set static** to replace
-  `x-budgetwise-origin-auth` with a dedicated random secret. Keep the origin
-  connection encrypted and leave Cloudflare's `CF-Connecting-IP` header enabled.
-  Keep the secret out of GitHub, browser responses, and request logging.
-- Confirm normal traffic still reaches the site. Set the same value in the AWS
-  Lambda configuration and use CD to publish it and promote the new version.
-  The protected version rejects HTTP traffic without the origin credential
-  and a valid visitor IP. Until then, the app continues using API Gateway's
-  source IP for limits. IAM-authenticated health and reminder events are separate.
-- Check the public HTTP redirect, the HTTPS sign-in headers, and the sign-in
-  and dashboard flows. For an origin-auth rollback, restore the Lambda version from the first
-  step, which strips the credential with enforcement disabled. Disable the
-  Cloudflare rule before rolling back further. Clear the staged Lambda
-  environment variable before the next deploy if origin auth must stay disabled.
+Keep **Always Use HTTPS** on for `budget-wise.dev`. Bypass caching and HTML
+rewrites for Django pages so each CSP nonce reaches the browser with its page.
+
+1. Deploy the header-stripping Lambda version with `BUDGETWISE_ORIGIN_AUTH` unset.
+2. For `http.host eq "budget-wise.dev"`, use Cloudflare **Set static** to overwrite
+   `x-budgetwise-origin-auth` with a random secret. Preserve `CF-Connecting-IP`.
+3. Set the same secret on Lambda, publish via CD, and verify the public sign-in page.
+
+To roll back, restore the version from step 1 before disabling the Cloudflare
+rule. Clear the staged Lambda secret before the next deployment.
 
 ## Database
 

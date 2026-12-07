@@ -40,7 +40,6 @@ from budgetwise.asgi import application
 # Django handles HTTP but does not implement ASGI startup/shutdown events.
 http_handler = Mangum(application, lifespan="off")
 ORIGIN_AUTH = os.environ.get("BUDGETWISE_ORIGIN_AUTH", "").encode()
-ORIGIN_AUTH_HEADER = "x-budgetwise-origin-auth"
 
 
 def handler(event, context):
@@ -65,24 +64,25 @@ def handler(event, context):
             return {"reminders": "sent"}
         finally:
             connection.close()
+    # Only API Gateway v2 can supply origin credentials. Strip the header even
+    # during rollout, before Mangum includes the event in Django's request.
+    headers = {}
     if event.get("version") == "2.0":
-        # Remove the credential before Mangum puts the event in the ASGI scope.
         headers = {key.lower(): value for key, value in (event.get("headers") or {}).items()}
-        supplied_auth = headers.pop(ORIGIN_AUTH_HEADER, "")
         event = {**event, "headers": headers}
-        if ORIGIN_AUTH:
-            visitor = headers.get("cf-connecting-ip", "")
-            if not compare_digest(supplied_auth.encode(), ORIGIN_AUTH) or "%" in visitor:
-                return {"statusCode": 403, "body": "Forbidden"}
-            try:
-                source = str(ip_address(visitor))
-            except ValueError:
-                return {"statusCode": 403, "body": "Forbidden"}
-            # Mangum uses sourceIp for REMOTE_ADDR across all existing limiters.
-            request_context = event["requestContext"]
-            event["requestContext"] = {
-                **request_context, "http": {**request_context["http"], "sourceIp": source},
-            }
-    elif ORIGIN_AUTH:
-        return {"statusCode": 403, "body": "Forbidden"}
+    supplied_auth = headers.pop("x-budgetwise-origin-auth", "").encode()
+
+    if ORIGIN_AUTH:
+        visitor = headers.get("cf-connecting-ip", "")
+        if not compare_digest(supplied_auth, ORIGIN_AUTH) or "%" in visitor:
+            return {"statusCode": 403, "body": "Forbidden"}
+        try:
+            source = str(ip_address(visitor))
+        except ValueError:
+            return {"statusCode": 403, "body": "Forbidden"}
+        # Mangum uses sourceIp for REMOTE_ADDR across all existing limiters.
+        request_context = event["requestContext"]
+        event["requestContext"] = {
+            **request_context, "http": {**request_context["http"], "sourceIp": source},
+        }
     return http_handler(event, context)

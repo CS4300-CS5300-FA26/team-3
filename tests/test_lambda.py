@@ -41,6 +41,8 @@ with patch.object(lambda_entry, "http_handler") as http:
     assert lambda_entry.handler(event, None)["statusCode"] == 403
     http.assert_not_called()
     headers["x-budgetwise-origin-auth"] = "test-origin-auth"
+    assert lambda_entry.handler({**event, "version": "1.0"}, None)["statusCode"] == 403
+    http.assert_not_called()
     lambda_entry.handler(event, None)
     forwarded = http.call_args.args[0]
     assert forwarded["requestContext"]["http"]["sourceIp"] == "2001:db8::1"
