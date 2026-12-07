@@ -18,8 +18,13 @@ Including another URLconf
 from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
+from django.views.decorators.cache import never_cache
+from django.views.defaults import page_not_found
 
 from accounts.views import dashboard
+
+# Error pages contain session-specific navigation and a per-response CSP nonce.
+handler404 = never_cache(page_not_found)
 
 urlpatterns = [
     path("", dashboard, name="home"),

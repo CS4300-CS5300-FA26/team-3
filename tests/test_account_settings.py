@@ -158,9 +158,10 @@ class MissingPageTests(TestCase):
         for authenticated in (False, True):
             if authenticated:
                 self.client.force_login(user)
-            for path in ("/not-a-page/", "/accounts/not-a-page/", "/not-a-page"):
+            for path in ("/not-a-page/", "/accounts/not-a-page/", "/not-a-page", "/missing.css"):
                 with self.subTest(authenticated=authenticated, path=path):
                     response = self.client.get(path)
+                    self.assertIn("no-store", response.get("Cache-Control", ""))
                     self.assertContains(response, "Page not found", status_code=404)
                     self.assertNotContains(response, path, status_code=404)
                     self.assertContains(response, "Back to dashboard" if authenticated else "Go to sign in", status_code=404)
