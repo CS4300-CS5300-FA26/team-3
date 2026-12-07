@@ -42,6 +42,7 @@ Feature routes below are relative to `src/`; test names map to
 | Input limits | `transactions/views.py` owns the latest allowed date. `accounts/dashboard.py` ignores category filters with NUL bytes, and `accounts/middleware.py` ignores session cookies with them. | `input_limits` |
 | Dashboard exploration | `accounts/dashboard.py` builds monthly data and filter links; `transactions/spending.py` shares category ranking with the fallback page. | `dashboard_exploration` |
 | Spending explanations | `transactions/views.py:spending_by_category` owns eligibility; `accounts/spending_summary.py` owns admission/provider calls. UI: `transactions/templates/transactions/spending_details*.html`. | `monthly_details`; test `spending_summary` |
+| Repeating expense limits | `transactions/schedule_limits.py` owns the per-student limit. `transactions/views.py` checks it on save; `send_fixed_expense_reminders` uses it as the email limit per run. | `reminder_limits` |
 | Receipt scanning | `transactions/views.py:scan_receipt_upload` validates uploads; `transactions/services/receipt_scanner.py` calls the provider; `transactions/receipt_limits.py` owns separate admission. Uses shared expense controls above. | Tests `receipt_upload`, `receipt_scanner`, `receipt_integration`; scenario `receipt_scanning` |
 
 - Identify the requirement, issue, or acceptance criterion being addressed. Read

@@ -1,5 +1,6 @@
 """Email due fixed expense notices without resending the same occurrence."""
 
+from collections import Counter
 from datetime import date, timedelta
 from smtplib import SMTPException
 
@@ -10,6 +11,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from transactions.models import Transaction
+from transactions.schedule_limits import MAX_SCHEDULES_PER_STUDENT
 
 
 class Command(BaseCommand):
@@ -35,10 +37,12 @@ class Command(BaseCommand):
             ],
             next_due_date__range=(today, today + timedelta(days=30)),
             owner__is_active=True,
-        ).select_related("owner").order_by("pk")
+        ).select_related("owner").order_by("next_due_date", "pk")  # Soonest due first.
 
         sent = 0
         failed = 0
+        held = 0
+        attempts = Counter()
         for schedule in schedules:
             if (schedule.next_due_date - today).days > schedule.reminder_days:
                 continue
@@ -69,6 +73,13 @@ class Command(BaseCommand):
                         and current.last_reminded_due_date != due
                     ):
                         continue
+                    # Students can have more schedules than the limit if they
+                    # were saved before it. A failed send may still have been
+                    # accepted, so it counts too.
+                    if attempts[current.owner_id] >= MAX_SCHEDULES_PER_STUDENT:
+                        held += 1
+                        continue
+                    attempts[current.owner_id] += 1
                     due_label = f"{due:%B} {due.day}, {due.year}"
                     delivered = send_mail(
                         f"Upcoming fixed expense: {' '.join(current.description.split())}",
@@ -88,5 +99,7 @@ class Command(BaseCommand):
                 failed += 1
 
         self.stdout.write(f"Sent {sent} fixed expense reminder(s).")
+        if held:
+            self.stdout.write(f"Held {held} reminder(s) over the per-student limit.")
         if failed:
             raise CommandError(f"Failed to send {failed} fixed expense reminder(s).")

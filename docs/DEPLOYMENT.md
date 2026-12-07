@@ -95,6 +95,11 @@ It uses GitHub OIDC to invoke `budgetwise:live` with
 
 The command uses each student's notice window and records delivery per schedule
 and due date. Failed sends remain retryable; past-due expenses are skipped.
+Each run tries at most 25 emails per student, soonest due first. Failed sends
+count, and the Lambda log reports any held reminders. Each rerun starts a new count.
+A held reminder goes out in a later run only if its due date has not passed, so
+one held on its due date is not sent. If a student has more than 25 schedules
+and the soonest 25 keep failing, the later ones stay held.
 A crash between SMTP acceptance and recording delivery can cause a duplicate.
 Check failed Actions runs and `/aws/lambda/budgetwise` logs, then rerun from
 `main` while the notice window remains open. Disable the workflow in Actions to

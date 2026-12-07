@@ -34,6 +34,21 @@ Keep validation results and execution history out of this record.
   See [regression tests](../tests/test_lambda.py) and
   [acceptance scenarios](../features/admin_routes.feature).
 
+### 2026-12-01 — Limit repeating expenses and reminder emails
+
+- [#95](https://github.com/CS4300-CS5300-FA26/team-3/issues/95), security finding F6.
+  Each student can have up to 25 repeating
+  expenses, so one account cannot flood the shared email service. New expenses
+  and edits that add a schedule use the same
+  [check](../src/transactions/schedule_limits.py), which locks the student so
+  simultaneous saves cannot pass the limit. Past-due schedules count. Students
+  already over it can still edit, stop or delete their schedules.
+- Each run of the [daily check](../src/transactions/management/commands/send_fixed_expense_reminders.py)
+  tries at most 25 emails per student, soonest due first, and reports how many it
+  held. Failed sends count. Held reminders can go out in a later run until their
+  due date passes. A manual rerun starts a new count, and there is no limit
+  across all students. [Acceptance scenarios](../features/reminder_limits.feature).
+
 ### 2026-12-01 — Reject input that caused server errors
 
 - [#94](https://github.com/CS4300-CS5300-FA26/team-3/issues/94), security finding F4;
