@@ -23,7 +23,9 @@ format 2.0 and invokes the `live` alias of Lambda function `budgetwise` in
 API Gateway also has a 30-second integration timeout.
 [`src/lambda_entry.py`](../src/lambda_entry.py) adapts requests through Mangum,
 disables Django debug output, restricts the host to `budget-wise.dev`, and
-requires HTTPS and secure cookies. Application dates use `America/Denver`.
+requires HTTPS and secure cookies. It also disables Django admin before the URL
+configuration loads, so `/admin/` and `/admin/login/` return 404 in production;
+local development retains the admin route. Application dates use `America/Denver`.
 
 ## Environment configuration
 

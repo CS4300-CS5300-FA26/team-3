@@ -4,10 +4,64 @@ from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 
 class LambdaTests(unittest.TestCase):
+    def test_signed_in_student_cannot_reach_production_admin(self):
+        # Use a disposable database in the child process so authentication is
+        # real without touching a developer's local SQLite database.
+        with TemporaryDirectory() as directory:
+            env = dict(os.environ, DJANGO_SETTINGS_MODULE="budgetwise.settings",
+                       DJANGO_SECRET_KEY="local-test-only-" * 5, DB_HOST="",
+                       F1_TEST_DB=str(Path(directory) / "db.sqlite3"),
+                       PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+            result = subprocess.run([sys.executable, "-c", '''
+import os
+from django.conf import settings
+settings.DATABASES["default"]["NAME"] = os.environ["F1_TEST_DB"]
+import lambda_entry
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import Client
+
+call_command("migrate", verbosity=0, interactive=False)
+email = "f1-student@example.test"
+user = get_user_model().objects.create_user(
+    username=email, email=email, password="LocalTestPassword123!",
+)
+client = Client()
+host = {"secure": True, "HTTP_HOST": "budget-wise.dev"}
+client.force_login(user)
+assert client.get("/admin/", **host).status_code == 404
+assert client.get("/admin/auth/user/", **host).status_code == 404
+'''], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_production_admin_routes_are_unavailable(self):
+        # Import Lambda in a child process: its production settings must not
+        # leak into the local-development tests in this process.
+        env = dict(os.environ, DJANGO_SETTINGS_MODULE="budgetwise.settings",
+                   DJANGO_SECRET_KEY="local-test-only-" * 5, DB_HOST="",
+                   PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+        result = subprocess.run([sys.executable, "-c", '''
+import lambda_entry
+from django.test import Client
+
+client = Client()
+host = {"secure": True, "HTTP_HOST": "budget-wise.dev"}
+for path in ("/admin/login/", "/admin/auth/user/"):
+    response = client.get(path, **host)
+    assert response.status_code == 404, (path, response.status_code)
+response = client.post("/admin/login/", {
+    "username": "admin@example.test", "password": "wrong",
+}, **host)
+assert response.status_code == 404, response.status_code
+assert client.get("/sign-in/", **host).status_code == 200
+'''], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_database_probe_and_public_request_separation(self):
         # Import the production entry point in isolation so its settings
         # overrides cannot change settings for other Django tests.
