@@ -14,6 +14,17 @@ Keep validation results and execution history out of this record.
 
 ## Changes
 
+### 2026-12-06 — Remove public production Django admin routes
+
+- [#96](https://github.com/CS4300-CS5300-FA26/team-3/issues/96), security finding F1;
+  [PR #102](https://github.com/CS4300-CS5300-FA26/team-3/pull/102). The
+  [Lambda entry point](../src/lambda_entry.py) disables the Django admin route
+  before the [URL configuration](../src/budgetwise/urls.py) loads. Production
+  requests to the admin login and other admin pages return 404; local development
+  keeps the admin route. Normal student sign-in keeps its existing protections.
+  See [regression tests](../tests/test_lambda.py) and
+  [acceptance scenarios](../features/admin_routes.feature).
+
 ### 2026-12-01 — Reject input that caused server errors
 
 - [#94](https://github.com/CS4300-CS5300-FA26/team-3/issues/94), security finding F4;
@@ -171,8 +182,9 @@ Keep validation results and execution history out of this record.
   in later increments. [Acceptance scenarios](../features/account_settings.feature).
 - [#54](https://github.com/CS4300-CS5300-FA26/team-3/issues/54): missing application
   pages return a generic styled 404 for either session state, with sign-in or
-  dashboard recovery. Valid private routes still require sign-in; Django admin
-  keeps its own routing and staff gate.
+  dashboard recovery. Valid private routes still require sign-in. Django admin
+  kept its own routing and staff gate at the time; #96 later removed its
+  production routes.
 
 ### 2026-11-09 — Set a recurrence schedule for a fixed expense
 
