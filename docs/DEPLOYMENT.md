@@ -42,6 +42,7 @@ Keep keys and database hostnames out of source control.
 | `DB_USER` | `budgetwise_app` |
 | `AWS_REGION` | `us-east-1` (provided by Lambda) |
 | `RESEND_API_KEY` | Sending-only key restricted to `budget-wise.dev` |
+| `BUDGETWISE_ORIGIN_AUTH` | Optional until Cloudflare is configured. Random shared origin credential. |
 | `SIGNUP_BASE_URL` | Account email link origin; defaults to `https://budget-wise.dev` |
 | `OPENAI_API_KEY` | Application key shared by spending explanations and receipt scanning |
 | `OPENAI_SPENDING_SUMMARY_MODEL` | Optional; defaults to `gpt-6-luna` |
@@ -60,6 +61,28 @@ pixels. The size limit leaves room for base64 encoding within Lambda's
 [6 MB synchronous request limit](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html).
 Images use temporary files that are removed after processing; there is no receipt
 archive. The scanner disables automatic SDK retries and sets `store=False`.
+
+## Cloudflare and browser security
+
+- Enable **Always Use HTTPS** for the BudgetWise zone. The Lambda application
+  sets HSTS on HTTPS responses and sends a CSP with per-response nonces for
+  inline scripts and style blocks. Keep Cloudflare from caching or rewriting
+  the application's HTML so the header and page stay in sync.
+- Deploy the Lambda code with `BUDGETWISE_ORIGIN_AUTH` unset first. In the
+  Cloudflare zone, create a request-header transform matching
+  `http.host eq "budget-wise.dev"`. Use **Set static** to replace
+  `x-budgetwise-origin-auth` with a dedicated random secret. Keep the origin
+  connection encrypted and leave Cloudflare's `CF-Connecting-IP` header enabled.
+  Keep the secret out of GitHub, browser responses, and request logging.
+- Confirm normal traffic still reaches the site. Set the same value in the AWS
+  Lambda configuration and use CD to publish it and promote the new version.
+  The protected version rejects HTTP traffic without the origin credential
+  and a valid visitor IP. Until then, the app continues using API Gateway's
+  source IP for limits. IAM-authenticated health and reminder events are separate.
+- Check the public HTTP redirect, the HTTPS sign-in headers, and the sign-in
+  and dashboard flows. For an origin-auth rollback, restore the previous Lambda
+  alias target before disabling the Cloudflare rule. Clear the staged Lambda
+  environment variable before the next deploy if origin auth must stay disabled.
 
 ## Database
 

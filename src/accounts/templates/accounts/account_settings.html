@@ -3,7 +3,7 @@
 {% block title %}Account settings | BudgetWise{% endblock %}
 
 {% block extra_style %}
-<style>
+<style {% csp_nonce_attr %}>
     main { max-width: 920px; }
     .panel + .panel { margin-top: 28px; }
     .account-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px 28px; }

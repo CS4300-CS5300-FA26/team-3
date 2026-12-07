@@ -125,7 +125,8 @@ class AccountSettingsTests(TestCase):
                 with patch("accounts.recovery.request_password_reset") as send:
                     response = self.client.post(self.url, {"action": "reset_password"}, follow=True)
                 send.assert_not_called()
-                self.assertContains(response, ACCOUNT_RESET_FEEDBACK)
+                self.assertContains(response, "Please try again later")
+                self.assertNotContains(response, ACCOUNT_RESET_FEEDBACK)
 
     def test_transport_failure_is_neutral_and_does_not_change_password_or_threshold(self):
         LowBalanceThreshold.objects.create(owner=self.user, amount="12.34")

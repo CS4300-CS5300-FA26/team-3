@@ -98,7 +98,8 @@ class SignupTests(TestCase):
     def test_ip_budget_counts_recipient_throttles_and_ignores_forwarded_header(self):
         for number in range(10):
             self.submit(HTTP_X_FORWARDED_FOR=f"192.0.2.{number}")
-        self.submit("different@example.com", HTTP_X_FORWARDED_FOR="198.51.100.1")
+        response = self.submit("different@example.com", HTTP_X_FORWARDED_FOR="198.51.100.1")
+        self.assertContains(response, "Please try again later", status_code=429)
         self.assertEqual(len(mail.outbox), 1)
         self.submit("different@example.com", REMOTE_ADDR="192.0.2.2")
         self.assertEqual(len(mail.outbox), 2)

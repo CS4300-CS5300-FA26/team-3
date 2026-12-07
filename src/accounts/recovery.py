@@ -24,6 +24,7 @@ from accounts.password_reset_requests import RESET_CONFIRMATION, request_passwor
 
 RESET_LIMIT = 100
 SOURCE_LIMIT = 10
+RETRY_LATER = "Too many requests. Please try again later."
 
 
 def claim_recovery_request(remote_address):
@@ -49,8 +50,10 @@ def claim_recovery_request(remote_address):
 
 def send_recovery_email(email, remote_address):
     """Share aggregate admission and per-email limits across recovery entry points."""
-    if claim_recovery_request(remote_address):
-        request_password_reset(email)
+    if not claim_recovery_request(remote_address):
+        return False
+    request_password_reset(email)
+    return True
 
 
 @sensitive_post_parameters("email")
@@ -60,8 +63,11 @@ def send_recovery_email(email, remote_address):
 def forgot_password(request):
     if request.method == "POST":
         # REMOTE_ADDR is supplied by the server/API Gateway, not forwarded headers.
-        send_recovery_email(request.POST.get("email", ""), request.META.get("REMOTE_ADDR", ""))
-        return redirect("accounts:reset_sent")
+        if send_recovery_email(request.POST.get("email", ""), request.META.get("REMOTE_ADDR", "")):
+            return redirect("accounts:reset_sent")
+        return render(request, "accounts/recovery.html", {
+            "form": SignupForm(), "request_reset": True, "retry_later": RETRY_LATER,
+        }, status=429)
     return render(request, "accounts/recovery.html", {"form": SignupForm(), "request_reset": True})
 
 

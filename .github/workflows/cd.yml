@@ -181,6 +181,12 @@ jobs:
                   "http": {"method": "GET", "path": "/sign-in/", "sourceIp": "127.0.0.1", "protocol": "HTTP/1.1"}},
               "isBase64Encoded": False,
           }
+          origin_auth = config.get("Environment", {}).get("Variables", {}).get("BUDGETWISE_ORIGIN_AUTH")
+          if origin_auth:
+              event["headers"].update({
+                  "x-budgetwise-origin-auth": origin_auth,
+                  "cf-connecting-ip": "192.0.2.1",
+              })
           if invoke(event).get("statusCode") != expected:
               raise RuntimeError("Candidate sign-in page returned an unexpected status")
 

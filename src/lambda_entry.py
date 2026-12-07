@@ -1,8 +1,11 @@
 """Run Django behind API Gateway using Lambda's event format."""
+from hmac import compare_digest
+from ipaddress import ip_address
 import os
 
 from django.conf import settings
 from django.db import connection
+from django.utils.csp import CSP
 from mangum import Mangum
 
 # Refuse to use the local development signing key in Lambda.
@@ -16,6 +19,20 @@ settings.ENABLE_DJANGO_ADMIN = False
 settings.ALLOWED_HOSTS = ["budget-wise.dev"]
 settings.CSRF_TRUSTED_ORIGINS = ["https://budget-wise.dev"]
 settings.SECURE_SSL_REDIRECT = True
+settings.SECURE_HSTS_SECONDS = 31_536_000
+settings.SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+settings.MIDDLEWARE = ["django.middleware.csp.ContentSecurityPolicyMiddleware", *settings.MIDDLEWARE]
+settings.SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "base-uri": [CSP.NONE],
+    "form-action": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+    "object-src": [CSP.NONE],
+    "script-src": [CSP.SELF, CSP.NONCE],
+    "style-src": [CSP.SELF, CSP.NONCE],
+    # Chart bars use inline widths calculated from server-side numeric totals.
+    "style-src-attr": [CSP.UNSAFE_INLINE],
+}
 settings.SESSION_COOKIE_SECURE = True
 settings.CSRF_COOKIE_SECURE = True
 settings.SECURE_CONTENT_TYPE_NOSNIFF = True
@@ -24,6 +41,8 @@ from budgetwise.asgi import application
 
 # Django handles HTTP but does not implement ASGI startup/shutdown events.
 http_handler = Mangum(application, lifespan="off")
+ORIGIN_AUTH = os.environ.get("BUDGETWISE_ORIGIN_AUTH", "").encode()
+ORIGIN_AUTH_HEADER = "x-budgetwise-origin-auth"
 
 
 def handler(event, context):
@@ -48,4 +67,24 @@ def handler(event, context):
             return {"reminders": "sent"}
         finally:
             connection.close()
+    if event.get("version") == "2.0":
+        # Remove the credential before Mangum puts the event in the ASGI scope.
+        headers = {key.lower(): value for key, value in (event.get("headers") or {}).items()}
+        supplied_auth = headers.pop(ORIGIN_AUTH_HEADER, "")
+        event = {**event, "headers": headers}
+        if ORIGIN_AUTH:
+            visitor = headers.get("cf-connecting-ip", "")
+            if not compare_digest(supplied_auth.encode(), ORIGIN_AUTH) or "%" in visitor:
+                return {"statusCode": 403, "body": "Forbidden"}
+            try:
+                source = str(ip_address(visitor))
+            except ValueError:
+                return {"statusCode": 403, "body": "Forbidden"}
+            # Mangum uses sourceIp for REMOTE_ADDR across all existing limiters.
+            request_context = event["requestContext"]
+            event["requestContext"] = {
+                **request_context, "http": {**request_context["http"], "sourceIp": source},
+            }
+    elif ORIGIN_AUTH:
+        return {"statusCode": 403, "body": "Forbidden"}
     return http_handler(event, context)

@@ -14,6 +14,15 @@ Keep validation results and execution history out of this record.
 
 ## Changes
 
+### 2026-12-07 — Trust visitor IPs and add browser security headers
+
+- [#98](https://github.com/CS4300-CS5300-FA26/team-3/issues/98) (F3): accept
+  Cloudflare visitor IPs through the authenticated [Lambda origin](../src/lambda_entry.py).
+  [Signup and recovery](../features/account_request_limits.feature) show retry
+  feedback for source or site-wide admission limits.
+- [#99](https://github.com/CS4300-CS5300-FA26/team-3/issues/99) (F5): add HSTS
+  and nonce-based CSP in Lambda. See the [Cloudflare rollout](DEPLOYMENT.md#cloudflare-and-browser-security).
+
 ### 2026-12-06 — Remove public production Django admin routes
 
 - [#96](https://github.com/CS4300-CS5300-FA26/team-3/issues/96), security finding F1;

@@ -1,4 +1,4 @@
-<script>
+<script {% csp_nonce_attr %}>
     window.cancelReceiptScans = function (root) {
         root.querySelectorAll('form').forEach(form => form.cancelReceiptScan?.());
     };

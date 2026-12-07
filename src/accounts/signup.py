@@ -34,7 +34,7 @@ def claim_budget(kind, value, limit, window_seconds, now):
 
 
 def send_signup_email(email, remote_address):
-    """Send once within both budgets; throttled submissions succeed silently.
+    """Return False when the source budget is exhausted.
 
     Transport exceptions propagate to the view's generic retry message. Failed
     deliveries still spend the budget to bound requests against a broken service.
@@ -46,9 +46,9 @@ def send_signup_email(email, remote_address):
         consumed_at__lt=now - timedelta(seconds=VERIFICATION_MAX_AGE),
     ).delete()
     if not claim_budget("ip", remote_address, IP_LIMIT, IP_WINDOW_SECONDS, now):
-        return
+        return False
     if not claim_budget("email", email, EMAIL_LIMIT, EMAIL_WINDOW_SECONDS, now):
-        return
+        return True
     # Match the email uniqueness index, including legacy case/space/root-dot forms.
     existing = get_user_model().objects.alias(
         signup_email=Func(Lower(Trim("email")), Value("."), function="RTRIM"),
@@ -79,3 +79,4 @@ def send_signup_email(email, remote_address):
             "No account will be created unless you complete this step."
         )
     send_account_email(email, "Your BudgetWise signup request", path, intro, action, details)
+    return True
