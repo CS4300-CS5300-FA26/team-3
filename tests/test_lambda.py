@@ -27,6 +27,38 @@ for _ in range(2):
     previous = nonce
 """)
 
+    def test_dashboard_inline_scripts_and_styles_match_the_response_policy(self):
+        self.run_lambda_script("""
+import re
+from html.parser import HTMLParser
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import Client
+
+call_command("migrate", verbosity=0)
+client = Client()
+client.force_login(get_user_model().objects.create_user(username="dashboard-test"))
+event["cookies"] = [f"sessionid={client.cookies['sessionid'].value}"]
+event["rawPath"] = event["requestContext"]["http"]["path"] = "/dashboard/"
+response = lambda_entry.handler(event, None)
+assert response["statusCode"] == 200, response["statusCode"]
+policy = response["headers"]["content-security-policy"]
+nonce = re.search(r"'nonce-([^']+)'", policy)[1]
+assert f"script-src 'self' 'nonce-{nonce}'" in policy
+assert f"style-src 'self' 'nonce-{nonce}'" in policy
+
+class DashboardTags(HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "style" or (tag == "script" and "src" not in attrs):
+            assert attrs.get("nonce") == nonce, tag
+            found.add(tag)
+
+found = set()
+DashboardTags().feed(response["body"])
+assert found == {"script", "style"}, found
+""")
+
     def test_cloudflare_identity_requires_origin_authentication(self):
         self.run_lambda_script("""
 from unittest.mock import patch
@@ -45,11 +77,15 @@ with patch.object(lambda_entry, "http_handler") as http:
     http.assert_not_called()
     lambda_entry.handler(event, None)
     forwarded = http.call_args.args[0]
-    assert forwarded["requestContext"]["http"]["sourceIp"] == "2001:db8::1"
+    assert forwarded["requestContext"]["http"]["sourceIp"] == "2001:db8::"
     assert "x-budgetwise-origin-auth" not in forwarded["headers"]
     headers["cf-connecting-ip"] = "2001:db8::1, 198.51.100.100"
     assert lambda_entry.handler(event, None)["statusCode"] == 403
     assert http.call_count == 1
+    for visitor in ("192.0.2.4", "::ffff:192.0.2.4"):
+        headers["cf-connecting-ip"] = visitor
+        lambda_entry.handler(event, None)
+        assert http.call_args.args[0]["requestContext"]["http"]["sourceIp"] == "192.0.2.4"
 """, origin_auth="test-origin-auth")
 
     def test_visitors_at_one_edge_have_separate_sign_in_budgets(self):
@@ -60,7 +96,7 @@ from django.core.management import call_command
 
 call_command("migrate", verbosity=0)
 headers = event["headers"]
-headers.update({"x-budgetwise-origin-auth": "test-origin-auth", "cf-connecting-ip": "198.51.100.1"})
+headers.update({"x-budgetwise-origin-auth": "test-origin-auth", "cf-connecting-ip": "2001:db8:1:2::1"})
 page = lambda_entry.handler(event, None)
 assert page["statusCode"] == 200, page["statusCode"]
 csrf = SimpleCookie(page["cookies"][0])["csrftoken"].value
@@ -75,7 +111,9 @@ for index in range(11):
     response = lambda_entry.handler(event, None)
     assert response["statusCode"] == (200 if index < 10 else 429), response["statusCode"]
 
-headers["cf-connecting-ip"] = "198.51.100.2"
+headers["cf-connecting-ip"] = "2001:db8:1:2::2"
+assert lambda_entry.handler(event, None)["statusCode"] == 429
+headers["cf-connecting-ip"] = "2001:db8:1:3::1"
 assert lambda_entry.handler(event, None)["statusCode"] == 200
 """, origin_auth="test-origin-auth")
 
@@ -167,15 +205,17 @@ with patch.object(lambda_entry, "connection", db):
     def test_rollout_uses_gateway_ip_and_strips_origin_credential(self):
         self.run_lambda_script("""
 from unittest.mock import patch
+from django.shortcuts import render
 
 event["headers"].update({
     "CF-Connecting-IP": "198.51.100.1",
     "X-Forwarded-For": "198.51.100.2",
     "X-BudgetWise-Origin-Auth": "staged-origin-auth",
 })
-with patch.object(lambda_entry, "http_handler") as http:
-    lambda_entry.handler(event, None)
-forwarded = http.call_args.args[0]
-assert forwarded["requestContext"]["http"]["sourceIp"] == "192.0.2.1"
-assert all(key.lower() != "x-budgetwise-origin-auth" for key in forwarded["headers"])
+with patch("accounts.views.render", wraps=render) as page:
+    assert lambda_entry.handler(event, None)["statusCode"] == 200
+request = page.call_args.args[0]
+assert request.META["REMOTE_ADDR"] == "192.0.2.1"
+assert "HTTP_X_BUDGETWISE_ORIGIN_AUTH" not in request.META
+assert "x-budgetwise-origin-auth" not in request.scope["aws.event"]["headers"]
 """)

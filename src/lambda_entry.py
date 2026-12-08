@@ -1,6 +1,6 @@
 """Run Django behind API Gateway using Lambda's event format."""
 from hmac import compare_digest
-from ipaddress import ip_address
+from ipaddress import IPv6Address, IPv6Network, ip_address
 import os
 
 from django.conf import settings
@@ -77,12 +77,15 @@ def handler(event, context):
         if not compare_digest(supplied_auth, ORIGIN_AUTH) or "%" in visitor:
             return {"statusCode": 403, "body": "Forbidden"}
         try:
-            source = str(ip_address(visitor))
+            source = ip_address(visitor)
         except ValueError:
             return {"statusCode": 403, "body": "Forbidden"}
+        if isinstance(source, IPv6Address):
+            # Keep mapped IPv4 identities consistent. Native IPv6 shares one budget per /64.
+            source = source.ipv4_mapped or IPv6Network((source, 64), strict=False).network_address
         # Mangum uses sourceIp for REMOTE_ADDR across all existing limiters.
         request_context = event["requestContext"]
         event["requestContext"] = {
-            **request_context, "http": {**request_context["http"], "sourceIp": source},
+            **request_context, "http": {**request_context["http"], "sourceIp": str(source)},
         }
     return http_handler(event, context)
