@@ -14,6 +14,16 @@ Keep validation results and execution history out of this record.
 
 ## Changes
 
+### 2026-12-07 — Improve log-redaction performance
+
+- Security finding F7 (PR pending). Updated the
+  [log-redaction filter](../src/accounts/logging.py) to prevent repeated
+  regular expression matching within character sequences, reducing the
+  risk of excessive CPU consumption from unauthenticated requests.
+  Preserved verification and password-reset token redaction without
+  introducing new dependencies. See
+  [regression tests](../tests/test_verification_logging.py).
+
 ### 2026-12-06 — Remove public production Django admin routes
 
 - [#96](https://github.com/CS4300-CS5300-FA26/team-3/issues/96), security finding F1;

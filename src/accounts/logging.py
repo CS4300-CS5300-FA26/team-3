@@ -6,8 +6,11 @@ import re
 from django.http import HttpRequest
 
 
-# Also match standalone signed values, such as resolver kwargs or a Referer URL.
-_TOKEN = re.compile(r"\.?[A-Za-z0-9_-]+:[A-Za-z0-9]+:[A-Za-z0-9_-]{43}")
+# Match standalone signed values without retrying inside a character run.
+# The negative lookbehind prevents quadratic-time matching (F7).
+_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_-])\.?[A-Za-z0-9_-]+:[A-Za-z0-9]+:[A-Za-z0-9_-]{43}"
+)
 # Django default_token_generator: base36 timestamp and truncated SHA-256 HMAC.
 _RESET_TOKEN = re.compile(r"\b[0-9a-z]+-[0-9a-f]{32}\b")
 _VERIFY_PATH = re.compile(r"(/accounts/verify/)[^/?\s]+")
