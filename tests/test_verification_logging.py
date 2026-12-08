@@ -121,3 +121,15 @@ class VerificationLoggingTests(SimpleTestCase):
         )
         encoded = self.token.replace(":", "%3A")
         self.assertEqual(redact(encoded), "[redacted]")
+
+    def test_long_invalid_path_is_safe_to_log(self):
+        path = "/" + "a" * 4_000 + "/"
+
+        with self.assertLogs("django.request", level="WARNING") as logs:
+            start = perf_counter()
+            response = Client().get(path)
+            elapsed = perf_counter() - start
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("Not Found", logs.output[0])
+        self.assertLess(elapsed, 0.5)
