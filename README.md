@@ -728,3 +728,21 @@ lock error.
 while removing it from the Lambda deployment. Verified the production route and
 normal sign-in behavior with focused tests and acceptance scenarios, then used
 the review feedback to cover signed-in access and record the deployment limit.
+
+### Sprint 4: Dec 7, 2026 — F7 log-redaction security fix
+
+**Tool:** ChatGPT
+
+**What it helped with:**
+
+- Reviewed the F7 security finding and existing redaction logic.
+- Developed a performance regression test.
+- Identified and corrected inefficient regular expression matching.
+- Reviewed credential redaction and automated test results.
+
+**How we used the result:**
+
+We reproduced the performance vulnerability locally before implementing
+the fix. We added a negative lookbehind to prevent repeated matching
+within character sequences while preserving credential redaction.
+We verified the changes using Django tests, Behave, Flake8, and coverage.
