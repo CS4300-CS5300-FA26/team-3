@@ -155,9 +155,19 @@ Application logs are in `/aws/lambda/budgetwise`. The public deployment probe
 follows the root redirect to sign-in and uses
 `BudgetWise-Deployment-Check/1.0` as its user agent for Cloudflare compatibility.
 
-CD reports the previous Lambda version. For a code rollback, point `live` back
-to that version in Lambda's Aliases tab. CD uses revision checks and reads back
-ambiguous alias updates to avoid overwriting another change.
+CD uses revision checks and reads back ambiguous alias updates to avoid
+overwriting another change. It reports the previous Lambda version.
+Before a manual code rollback, check
+which origin secret that published version expects. If it matches the active
+Cloudflare rule, point `live` to that version in Lambda's Aliases tab. If the
+version expects an older secret or predates origin authentication, keep the
+current secret on Cloudflare and Lambda. Revert the application change through
+the normal PR and CD workflow, preserving origin authentication.
+
+After either rollback, open `https://budget-wise.dev/sign-in/` in a signed-out
+browser and confirm it returns HTTP 200 and displays the BudgetWise sign-in
+form. If it returns 403, check which version `live` serves and confirm its
+origin secret matches the Cloudflare rule.
 
 Alias rollback does not undo migrations. Keep schema changes compatible with
 the previous application version. Aurora backups provide a separate data-recovery
