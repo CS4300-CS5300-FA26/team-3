@@ -93,7 +93,8 @@ def sign_in_with_limits(context, path):
     context.client.logout()
     for _ in range(5):
         context.client.post(path, {"email": email, "password": "wrong"})
-    context.locked_out = context.client.post(path, {"email": email, "password": password})
+    context.after_failures = context.client.post(path, {"email": email, "password": password})
+    context.client.logout()
 
     budget = SignInBudget.objects.get(pk=1)
     budget.requests = 100
@@ -101,12 +102,11 @@ def sign_in_with_limits(context, path):
     context.rate_limited = context.client.post(path, {"email": email, "password": password})
 
 
-@then("the existing rate limits and lockout still apply")
+@then("the source and shared request limits still apply")
 def sign_in_protected(context):
-    assert context.signed_in.status_code == 302
-    assert context.locked_out.status_code == 200
-    assert b"Too many attempts. Try again in 15 minutes." in context.locked_out.content
-    assert context.rate_limited.status_code == 429
+    assert context.signed_in.status_code == 302, context.signed_in.status_code
+    assert context.after_failures.status_code == 302, context.after_failures.status_code
+    assert context.rate_limited.status_code == 429, context.rate_limited.status_code
 
 
 @when('a developer requests "{path}"')

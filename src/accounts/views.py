@@ -127,10 +127,10 @@ def sign_in(request):
         except ValidationError:
             email = None
 
-        # Check the login credentials and lockout status
+        # Check the login credentials and source request limit.
         if email is not None:
             try:
-                user, blocked = check_login(request, email, password)
+                user = check_login(request, email, password)
             except SignInRateLimited:
                 response = render(request, "accounts/sign_in.html", {
                     "error": "Too many sign-in requests. Try again in a minute.",
@@ -139,14 +139,10 @@ def sign_in(request):
                 response["Retry-After"] = "60"
                 return response
         else:
-            user, blocked = None, False
-
-        # Show the lockout message
-        if blocked:
-            error = "Too many attempts. Try again in 15 minutes."
+            user = None
 
         # Sign in if the credentials are correct
-        elif user is not None:
+        if user is not None:
             login(request, user)
             return redirect(destination)
 

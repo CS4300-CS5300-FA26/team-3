@@ -40,11 +40,10 @@ class PasswordResetTests(TestCase):
             self.token if token is None else token, password, confirmation,
         )
 
-    def lock_account(self, user):
+    def record_signin_failures(self, user):
         now = timezone.now()
         LoginAttempt.objects.create(
             email=user.email, failed_count=5, first_failed_at=now,
-            blocked_until=now + timedelta(minutes=15),
         )
         FailedSignIn.objects.bulk_create([FailedSignIn(email=user.email) for _ in range(5)])
 
@@ -59,8 +58,8 @@ class PasswordResetTests(TestCase):
 
     def test_reset_restores_signin_and_preserves_budget_and_other_accounts(self):
         other = create_verified_user("other@uccs.edu", OLD_PASSWORD)
-        self.lock_account(self.user)
-        self.lock_account(other)
+        self.record_signin_failures(self.user)
+        self.record_signin_failures(other)
         Transaction.objects.create(
             owner=self.user, kind="income", amount="80.00", date="2026-10-28",
             description="Paycheck",
@@ -105,8 +104,8 @@ class PasswordResetTests(TestCase):
             self.assertRedirects(client.get(reverse("dashboard")), reverse("sign_in") + "?next=/dashboard/")
         self.assertEqual(other_session.get(reverse("dashboard")).status_code, 200)
 
-    def test_invalid_passwords_leave_password_lockout_and_token_unchanged(self):
-        self.lock_account(self.user)
+    def test_invalid_passwords_leave_failure_history_and_token_unchanged(self):
+        self.record_signin_failures(self.user)
         for password, confirmation in [
             (NEW_PASSWORD, "different"), ("Ab3!xyz", "Ab3!xyz"),
             ("password", "password"), ("123456789", "123456789"),
@@ -135,8 +134,8 @@ class PasswordResetTests(TestCase):
         self.assertTrue(self.user.check_password(OLD_PASSWORD))
         self.assertFalse(LoginAttempt.objects.exists())
 
-    def test_expired_token_cannot_change_password_or_clear_lockout(self):
-        self.lock_account(self.user)
+    def test_expired_token_cannot_change_password_or_clear_failure_history(self):
+        self.record_signin_failures(self.user)
         with patch.object(default_token_generator, "_now", return_value=ISSUED_AT):
             self.token = default_token_generator.make_token(self.user)
         with patch.object(default_token_generator, "_now", return_value=ISSUED_AT + timedelta(seconds=1801)):
@@ -174,10 +173,10 @@ class PasswordResetTests(TestCase):
             self.reset(user_id=user_id)
         self.assertFalse(LoginAttempt.objects.exists())
 
-    def test_database_failure_rolls_back_password_and_lockout_changes(self):
+    def test_database_failure_rolls_back_password_and_failure_history_changes(self):
         from django.db.models.query import QuerySet
 
-        self.lock_account(self.user)
+        self.record_signin_failures(self.user)
         original_delete = QuerySet.delete
 
         def fail_cleanup(queryset):

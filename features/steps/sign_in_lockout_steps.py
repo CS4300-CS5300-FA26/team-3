@@ -1,10 +1,7 @@
 
-"""Behave steps for issue #11: sign in, sign out, and lockout."""
+"""Behave steps for issue #11: sign-in throttling and account privacy."""
 
-from datetime import timedelta
 from decimal import Decimal
-from unittest.mock import patch
-
 from behave import given, when, then
 
 
@@ -48,13 +45,16 @@ def create_student(context, email=EMAIL):
     )
 
 
-def submit_sign_in(context, email, password):
+def submit_sign_in(context, email, password, remote_address=None):
     from django.urls import reverse
 
+    extra = {"REMOTE_ADDR": remote_address} if remote_address else {}
     context.response = context.client.post(
         reverse("sign_in"),
         {"email": email, "password": password},
+        **extra,
     )
+    return context.response
 
 
 @given("I have an account with 3 saved transactions")
@@ -178,37 +178,63 @@ def dashboard_requires_login(context):
     assert response.url.startswith(reverse("sign_in"))
 
 
-@given('5 failed sign-ins for "{email}" in the last 15 minutes')
-def five_recent_failures(context, email):
-    from accounts.models import LoginAttempt, FailedSignIn
-    from django.utils import timezone
-
+@given('an attacker has made 10 failed sign-in attempts for "{email}" from source "{source}"')
+def attacker_reaches_source_limit(context, email, source):
     setup_database(context)
     create_student(context, email)
+    context.target_email = email
+    for _ in range(10):
+        submit_sign_in(context, email, "WrongPassword123!", remote_address=source)
 
-    now = timezone.now()
 
-    for _ in range(5):
-        FailedSignIn.objects.create(
-            email=email,
-            created_at=now - timedelta(minutes=1),
-        )
+@when('the attacker submits another wrong password from source "{source}"')
+def attacker_exceeds_source_limit(context, source):
+    submit_sign_in(context, context.target_email, "WrongPassword123!", remote_address=source)
 
-    LoginAttempt.objects.create(
-        email=email,
-        failed_count=5,
-        first_failed_at=now - timedelta(minutes=1),
-        blocked_until=now + timedelta(minutes=15),
+
+@then("further attempts from that source are limited")
+def source_is_rate_limited(context):
+    assert context.response.status_code == 429
+    assert context.response["Retry-After"] == "60"
+    assert "Too many sign-in requests" in context.response.content.decode()
+
+
+@when('the student submits the correct password from source "{source}"')
+def student_signs_in_from_other_source(context, source):
+    submit_sign_in(context, context.target_email, PASSWORD, remote_address=source)
+
+
+@then("the student can sign in")
+def student_can_sign_in(context):
+    see_dashboard(context)
+
+
+@given('a student account exists for "{email}"')
+def account_exists_for_privacy_check(context, email):
+    setup_database(context)
+    create_student(context, email)
+    context.known_email = email
+
+
+@when('wrong credentials are submitted for "{known_email}" and unknown email "{unknown_email}"')
+def submit_known_and_unknown_credentials(context, known_email, unknown_email):
+    context.known_response = submit_sign_in(
+        context, known_email, "WrongPassword123!", remote_address="192.0.2.10",
     )
+    context.unknown_response = submit_sign_in(
+        context, unknown_email, "WrongPassword123!", remote_address="192.0.2.20",
+    )
+    context.unknown_email = unknown_email
 
 
-@when("I sign in again with any password")
-def retry_during_lockout(context):
-    with patch("accounts.lockout.authenticate") as mock_authenticate:
-        submit_sign_in(context, EMAIL, PASSWORD)
-        context.password_was_checked = mock_authenticate.called
-
-
-@then("the password is not checked")
-def password_not_checked(context):
-    assert not context.password_was_checked
+@then("the sign-in responses do not reveal which email has an account")
+def sign_in_does_not_disclose_account_existence(context):
+    error = "Email or password is incorrect"
+    for response, email in (
+        (context.known_response, context.known_email),
+        (context.unknown_response, context.unknown_email),
+    ):
+        assert response.status_code == 200
+        content = response.content.decode()
+        assert error in content
+        assert email not in content
