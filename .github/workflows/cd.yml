@@ -183,10 +183,10 @@ jobs:
           }
           origin_auth = config.get("Environment", {}).get("Variables", {}).get("BUDGETWISE_ORIGIN_AUTH")
           if origin_auth:
-              event["headers"].update({
-                  "x-budgetwise-origin-auth": origin_auth,
-                  "cf-connecting-ip": "192.0.2.1",
-              })
+              event["headers"]["cf-connecting-ip"] = "192.0.2.1"
+              if invoke(event).get("statusCode") != 403:
+                  raise RuntimeError("Candidate accepted a request without origin authentication")
+              event["headers"]["x-budgetwise-origin-auth"] = origin_auth
           if invoke(event).get("statusCode") != expected:
               raise RuntimeError("Candidate sign-in page returned an unexpected status")
 

@@ -46,6 +46,8 @@ Keep keys and database hostnames out of source control.
 
 The GitHub AI-review secret is separate from the application's OpenAI key.
 Leave `OPENAI_RESPONSES_URL` unset to use the standard OpenAI endpoint.
+Spending explanations allow 10 seconds for the provider call. Receipt scans allow
+20 seconds, disable SDK retries and send `store=False` to the provider.
 Keep receipt uploads within 4 MiB to leave room for base64 encoding in
 Lambda’s 6 MB synchronous payload limit.
 
@@ -59,8 +61,22 @@ rewrites for Django pages so each CSP nonce reaches the browser with its page.
    `x-budgetwise-origin-auth` with a random secret. Preserve `CF-Connecting-IP`.
 3. Set the same secret on Lambda, publish via CD, and verify the public sign-in page.
 
-To roll back, restore the version from step 1 before disabling the Cloudflare
-rule. Clear the staged Lambda secret before the next deployment.
+With the secret configured, CD checks that the candidate returns HTTP 403
+without the header and serves sign-in with it before promoting the version.
+
+To roll back origin authentication while keeping the current code, clear
+`BUDGETWISE_ORIGIN_AUTH` on the unpublished Lambda configuration, redeploy
+through CD, and verify public sign-in before disabling the Cloudflare rule.
+During this window, limits use the API Gateway source address, so visitors
+behind one edge can share a budget.
+
+To rotate the secret, schedule a maintenance window and retain the old secret
+and live version until sign-in succeeds. Stage the new value on Lambda, set
+the same value in the Cloudflare rule, then run CD. The old live version
+returns HTTP 403 after the rule changes until CD promotes the matching version.
+If the deployment fails, confirm which version is live and restore its matching
+Cloudflare value. Restore that value on the unpublished Lambda configuration
+before retrying. Keep both secrets out of logs.
 
 ## Database
 
