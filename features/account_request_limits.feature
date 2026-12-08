@@ -5,6 +5,7 @@ Feature: Account request limits give clear feedback
     Given BudgetWise accepts public account requests
     When a signed-out visitor submits 11 "<action>" requests from one address
     Then their last account request says to try again later
+    And the form keeps the submitted email address
     And another address can still submit the same account request
 
     Examples:

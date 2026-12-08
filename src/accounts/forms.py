@@ -1,12 +1,12 @@
 from django import forms
 
-from accounts.identity import normalize_email
+from accounts.identity import MAX_EMAIL_LENGTH, normalize_email
 
 
 class SignupForm(forms.Form):
     email = forms.CharField(
         label="Email", strip=False,
-        widget=forms.EmailInput(attrs={"autocomplete": "email", "maxlength": 150}),
+        widget=forms.EmailInput(attrs={"autocomplete": "email", "maxlength": MAX_EMAIL_LENGTH}),
     )
 
     def clean_email(self):

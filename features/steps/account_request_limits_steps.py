@@ -30,6 +30,12 @@ def retry_message(context):
     assert b"Please try again later" in context.response.content
 
 
+@then("the form keeps the submitted email address")
+def email_is_preserved(context):
+    email = context.account_request_data["email"]
+    assert f'value="{email}"' in context.response.content.decode()
+
+
 @then("another address can still submit the same account request")
 def another_address_is_admitted(context):
     response = context.client.post(context.account_request_url, context.account_request_data, REMOTE_ADDR="192.0.2.2")

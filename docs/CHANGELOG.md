@@ -18,8 +18,9 @@ Keep validation results and execution history out of this record.
 
 - [#98](https://github.com/CS4300-CS5300-FA26/team-3/issues/98) (F3): accept
   Cloudflare visitor IPs through the authenticated [Lambda origin](../src/lambda_entry.py).
-  [Signup and recovery](../features/account_request_limits.feature) show retry
-  feedback for source or site-wide admission limits.
+  Native IPv6 visitors share a source limit within each /64.
+  [Signup and recovery](../features/account_request_limits.feature) keep the entered
+  email and show a retry message at the source limit. Recovery also has a site-wide limit.
 - [#99](https://github.com/CS4300-CS5300-FA26/team-3/issues/99) (F5): add HSTS
   and nonce-based CSP in Lambda. See the [Cloudflare rollout](DEPLOYMENT.md#cloudflare-and-browser-security).
 

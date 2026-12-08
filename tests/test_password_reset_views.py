@@ -176,6 +176,12 @@ class PasswordResetViewTests(TestCase):
                 self.assertContains(response, "Please try again later", status_code=429)
         self.assertEqual(PasswordResetRateLimit.objects.count(), 10)
 
+    def test_limited_request_redisplays_only_the_email_field_length(self):
+        field_value = "x" * 150
+        with patch("accounts.recovery.claim_recovery_request", return_value=False):
+            response = self.client.post(self.request_url, {"email": field_value + "x"})
+        self.assertContains(response, f'value="{field_value}"', status_code=429)
+
     def test_global_limit_bounds_distinct_sources_and_addresses_and_expires(self):
         from accounts.models import PasswordResetBudget
 

@@ -11,6 +11,9 @@ from django.core.validators import validate_email
 from django.db import transaction
 
 
+MAX_EMAIL_LENGTH = 150
+
+
 def normalize_email(email):
     """Return the application's canonical email identity without writing data."""
     if not isinstance(email, str):
@@ -28,8 +31,8 @@ def normalize_email(email):
         canonical.encode("ascii")
     except (idna.IDNAError, UnicodeError) as error:
         raise ValidationError("Enter a valid email address.") from error
-    if len(canonical) > 150:
-        raise ValidationError("Email addresses must be at most 150 characters.")
+    if len(canonical) > MAX_EMAIL_LENGTH:
+        raise ValidationError(f"Email addresses must be at most {MAX_EMAIL_LENGTH} characters.")
     validate_email(canonical)
     return canonical
 

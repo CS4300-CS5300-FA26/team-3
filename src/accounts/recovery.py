@@ -17,6 +17,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from django.views.decorators.http import require_GET, require_http_methods
 
 from accounts.forms import SignupForm
+from accounts.identity import MAX_EMAIL_LENGTH
 from accounts.models import PasswordResetBudget
 from accounts.password_reset import complete_password_reset
 from accounts.password_reset_requests import RESET_CONFIRMATION, request_password_reset
@@ -62,11 +63,12 @@ def send_recovery_email(email, remote_address):
 @login_not_required
 def forgot_password(request):
     if request.method == "POST":
-        # REMOTE_ADDR is supplied by the server/API Gateway, not forwarded headers.
-        if send_recovery_email(request.POST.get("email", ""), request.META.get("REMOTE_ADDR", "")):
+        email = request.POST.get("email", "")
+        if send_recovery_email(email, request.META.get("REMOTE_ADDR", "")):
             return redirect("accounts:reset_sent")
         return render(request, "accounts/recovery.html", {
-            "form": SignupForm(), "request_reset": True, "retry_later": RETRY_LATER,
+            "form": SignupForm(initial={"email": email[:MAX_EMAIL_LENGTH]}),
+            "request_reset": True, "retry_later": RETRY_LATER,
         }, status=429)
     return render(request, "accounts/recovery.html", {"form": SignupForm(), "request_reset": True})
 
