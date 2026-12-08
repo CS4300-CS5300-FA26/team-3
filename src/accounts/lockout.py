@@ -40,6 +40,12 @@ def claim_sign_in_request(remote_address):
         return True
 
 
+def admit_sign_in_request(request):
+    """Apply request limits before inspecting submitted credentials."""
+    if not claim_sign_in_request(request.META.get("REMOTE_ADDR", "")):
+        raise SignInRateLimited
+
+
 def cleanup_stale_attempts():
     """Expire old failure history and idle sign-in identities."""
     now = timezone.now()
@@ -53,9 +59,6 @@ def cleanup_stale_attempts():
 
 
 def check_login(request, email, password):
-    # REMOTE_ADDR comes from the server/API Gateway, never a forwarded header.
-    if not claim_sign_in_request(request.META.get("REMOTE_ADDR", "")):
-        raise SignInRateLimited
     with transaction.atomic():
         if connection.vendor == "sqlite":
             # SQLite has no row locks. Take its write lock before reading so
@@ -82,4 +85,4 @@ def check_login(request, email, password):
             ).count()
             attempt.first_failed_at = now
         attempt.save()
-        return user
+        return user, False

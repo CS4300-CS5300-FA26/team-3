@@ -187,9 +187,24 @@ def attacker_reaches_source_limit(context, email, source):
         submit_sign_in(context, email, "WrongPassword123!", remote_address=source)
 
 
+@given('an attacker has made 10 malformed sign-in attempts from source "{source}"')
+def attacker_reaches_limit_with_malformed_emails(context, source):
+    setup_database(context)
+    context.target_email = "not-an-email"
+    for index in range(10):
+        submit_sign_in(
+            context, f"invalid-{index}", "WrongPassword123!", remote_address=source,
+        )
+
+
 @when('the attacker submits another wrong password from source "{source}"')
 def attacker_exceeds_source_limit(context, source):
     submit_sign_in(context, context.target_email, "WrongPassword123!", remote_address=source)
+
+
+@when('the attacker submits another malformed email from source "{source}"')
+def attacker_exceeds_limit_with_malformed_email(context, source):
+    submit_sign_in(context, "still-not-an-email", "WrongPassword123!", remote_address=source)
 
 
 @then("further attempts from that source are limited")

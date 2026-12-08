@@ -34,6 +34,11 @@ Feature: Student sign in and sign out
     When the attacker submits another wrong password from source "192.0.2.10"
     Then further attempts from that source are limited
 
+  Scenario: Malformed email attempts are also limited
+    Given an attacker has made 10 malformed sign-in attempts from source "192.0.2.10"
+    When the attacker submits another malformed email from source "192.0.2.10"
+    Then further attempts from that source are limited
+
   Scenario: The student can still sign in from another source
     Given an attacker has made 10 failed sign-in attempts for "student@uccs.edu" from source "192.0.2.10"
     When the student submits the correct password from source "192.0.2.20"

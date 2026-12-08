@@ -72,6 +72,29 @@ class LoginLockoutTests(TestCase):
         self.assertEqual(limited["Retry-After"], "60")
         self.assertContains(limited, "Too many sign-in requests", status_code=429)
 
+    def test_malformed_emails_are_counted_toward_the_source_limit(self):
+        source = "192.0.2.10"
+        for _ in range(10):
+            response = self.client.post(
+                reverse("sign_in"),
+                {"email": "not-an-email", "password": "WrongPassword123"},
+                REMOTE_ADDR=source,
+            )
+            self.assertContains(response, "Email or password is incorrect")
+
+        limited = self.client.post(
+            reverse("sign_in"),
+            {"email": "still-not-an-email", "password": "WrongPassword123"},
+            REMOTE_ADDR=source,
+        )
+
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited["Retry-After"], "60")
+        budget = SignInBudget.objects.get(pk=1)
+        self.assertEqual(budget.requests, 10)
+        self.assertEqual(list(budget.sources.values()), [10])
+        self.assertFalse(LoginAttempt.objects.exists())
+
     def test_owner_can_sign_in_from_another_source_after_attack_limit(self):
         self.create_user("test@example.com")
         for _ in range(10):
