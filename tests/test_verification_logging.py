@@ -2,7 +2,8 @@
 import logging
 from urllib.parse import unquote
 from types import SimpleNamespace
-
+from time import perf_counter
+from accounts.logging import redact
 from django.core.servers.basehttp import WSGIRequestHandler
 
 from django.test import Client, RequestFactory, SimpleTestCase, override_settings
@@ -101,3 +102,22 @@ class VerificationLoggingTests(SimpleTestCase):
             self.assertIn("[redacted]", diagnostic)
         self.assertEqual(request.path, url)
         self.assertEqual(request.resolver_match.kwargs["token"], token)
+
+    def test_redaction_performance(self):
+        for value in ("a" * 100_000, "0" * 100_000, "_" * 100_000):
+            with self.subTest(character=value[0]):
+                start = perf_counter()
+                result = redact(value)
+                elapsed = perf_counter() - start
+
+                self.assertEqual(result, value)
+                self.assertLess(elapsed, 0.1)
+
+    def test_standalone_token_redaction(self):
+        self.assertEqual(redact(self.token), "[redacted]")
+        self.assertEqual(
+            redact(f"Token: {self.token}"),
+            "Token: [redacted]",
+        )
+        encoded = self.token.replace(":", "%3A")
+        self.assertEqual(redact(encoded), "[redacted]")
