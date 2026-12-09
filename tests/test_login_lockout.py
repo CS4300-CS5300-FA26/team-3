@@ -32,90 +32,156 @@ class LoginLockoutTests(TestCase):
             },
         )
 
-    def test_lockout_after_five_failures(self):
-        # Create a test user
+    def test_five_failures_cannot_lock_the_account_owner_out(self):
         self.create_user("test@example.com")
 
-        # Submit five incorrect passwords
         for _ in range(5):
-            response = self.fail_login("test@example.com")
-            self.assertContains(
-                response,
-                "Email or password is incorrect",
-            )
-
-        # Confirm the email is blocked
-        attempt = LoginAttempt.objects.get(email="test@example.com")
-        self.assertEqual(attempt.failed_count, 5)
-        self.assertGreater(attempt.blocked_until, timezone.now())
-
-        # Confirm a correct password cannot bypass the lockout
-        with patch("accounts.lockout.authenticate") as authenticate:
-            response = self.client.post(
+            self.client.post(
                 reverse("sign_in"),
-                {
-                    "email": "test@example.com",
-                    "password": "TestPassword123!",
-                },
+                {"email": "test@example.com", "password": "WrongPassword123"},
+                REMOTE_ADDR="192.0.2.10",
             )
-            authenticate.assert_not_called()
 
-        self.assertContains(
-            response,
-            "Too many attempts. Try again in 15 minutes.",
-        )
-
-    def test_lockout_expires(self):
-        # Create a test user
-        self.create_user("test@example.com")
-
-        # Trigger the lockout
-        for _ in range(5):
-            self.fail_login("test@example.com")
-
-        # Move the lockout expiration into the past
-        attempt = LoginAttempt.objects.get(email="test@example.com")
-        attempt.blocked_until = timezone.now() - timedelta(seconds=1)
-        attempt.save()
-
-        # Sign in with the correct password
         response = self.client.post(
             reverse("sign_in"),
-            {
-                "email": "test@example.com",
-                "password": "TestPassword123!",
-            },
+            {"email": "test@example.com", "password": "TestPassword123!"},
+            REMOTE_ADDR="192.0.2.20",
         )
 
         self.assertRedirects(response, reverse("dashboard"))
 
-        # Confirm the lockout is no longer active
+    def test_repeated_failed_attempts_are_limited_per_source(self):
+        self.create_user("test@example.com")
+        attacker_source = "192.0.2.10"
+
+        for _ in range(10):
+            response = self.client.post(
+                reverse("sign_in"),
+                {"email": "test@example.com", "password": "WrongPassword123"},
+                REMOTE_ADDR=attacker_source,
+            )
+            self.assertEqual(response.status_code, 200)
+
+        limited = self.client.post(
+            reverse("sign_in"),
+            {"email": "test@example.com", "password": "WrongPassword123"},
+            REMOTE_ADDR=attacker_source,
+        )
+
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited["Retry-After"], "60")
+        self.assertContains(limited, "Too many sign-in requests", status_code=429)
+
+    def test_malformed_emails_are_counted_toward_the_source_limit(self):
+        source = "192.0.2.10"
+        for _ in range(10):
+            response = self.client.post(
+                reverse("sign_in"),
+                {"email": "not-an-email", "password": "WrongPassword123"},
+                REMOTE_ADDR=source,
+            )
+            self.assertContains(response, "Email or password is incorrect")
+
+        limited = self.client.post(
+            reverse("sign_in"),
+            {"email": "still-not-an-email", "password": "WrongPassword123"},
+            REMOTE_ADDR=source,
+        )
+
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited["Retry-After"], "60")
+        budget = SignInBudget.objects.get(pk=1)
+        self.assertEqual(budget.requests, 10)
+        self.assertEqual(list(budget.sources.values()), [10])
+        self.assertFalse(LoginAttempt.objects.exists())
+
+    def test_owner_can_sign_in_from_another_source_after_attack_limit(self):
+        self.create_user("test@example.com")
+        for _ in range(10):
+            self.client.post(
+                reverse("sign_in"),
+                {"email": "test@example.com", "password": "WrongPassword123"},
+                REMOTE_ADDR="192.0.2.10",
+            )
+
+        response = self.client.post(
+            reverse("sign_in"),
+            {"email": "test@example.com", "password": "TestPassword123!"},
+            REMOTE_ADDR="192.0.2.20",
+        )
+
+        self.assertRedirects(response, reverse("dashboard"))
+
+    def test_invalid_credentials_do_not_disclose_account_existence(self):
+        self.create_user("known@example.com")
+
+        known_email_response = self.client.post(
+            reverse("sign_in"),
+            {"email": "known@example.com", "password": "WrongPassword123"},
+            REMOTE_ADDR="192.0.2.10",
+        )
+        unknown_email_response = self.client.post(
+            reverse("sign_in"),
+            {"email": "unknown@example.com", "password": "WrongPassword123"},
+            REMOTE_ADDR="192.0.2.20",
+        )
+
+        self.assertEqual(known_email_response.status_code, 200)
+        self.assertEqual(unknown_email_response.status_code, 200)
+        self.assertContains(known_email_response, "Email or password is incorrect")
+        self.assertContains(unknown_email_response, "Email or password is incorrect")
+        self.assertNotContains(known_email_response, "known@example.com")
+        self.assertNotContains(unknown_email_response, "unknown@example.com")
+
+    def test_legacy_lockout_state_does_not_block_a_correct_password(self):
+        self.create_user("test@example.com")
+        LoginAttempt.objects.create(
+            email="test@example.com",
+            failed_count=5,
+            first_failed_at=timezone.now(),
+            blocked_until=timezone.now() + timedelta(minutes=15),
+        )
+
+        response = self.client.post(
+            reverse("sign_in"),
+            {"email": "test@example.com", "password": "TestPassword123!"},
+        )
+        self.assertRedirects(response, reverse("dashboard"))
+        attempt = LoginAttempt.objects.get(email="test@example.com")
+        self.assertEqual(attempt.failed_count, 0)
+        self.assertIsNone(attempt.blocked_until)
+
+    def test_successful_signin_clears_failure_history(self):
+        self.create_user("test@example.com")
+        for _ in range(5):
+            self.fail_login("test@example.com")
+
+        response = self.client.post(
+            reverse("sign_in"),
+            {"email": "test@example.com", "password": "TestPassword123!"},
+        )
+        self.assertRedirects(response, reverse("dashboard"))
         attempt = LoginAttempt.objects.filter(
             email="test@example.com"
         ).first()
-
-        if attempt is not None:
-            self.assertFalse(
-                attempt.blocked_until
-                and attempt.blocked_until > timezone.now()
-            )
-            self.assertEqual(attempt.failed_count, 0)
-
+        self.assertIsNotNone(attempt)
+        self.assertEqual(attempt.failed_count, 0)
+        self.assertIsNone(attempt.blocked_until)
         self.assertFalse(
             FailedSignIn.objects.filter(
                 email="test@example.com"
             ).exists()
         )
 
-    def test_lockout_is_separate_for_each_email(self):
+    def test_failed_signins_for_one_email_do_not_affect_another_account(self):
         # Create two test users
         self.create_user("user1@example.com")
         self.create_user("user2@example.com")
 
-        # Block the first user
         for _ in range(5):
             self.fail_login("user1@example.com")
 
+        # A correct password remains valid for the account with failures.
         response = self.client.post(
             reverse("sign_in"),
             {
@@ -124,10 +190,7 @@ class LoginLockoutTests(TestCase):
             },
         )
 
-        self.assertContains(
-            response,
-            "Too many attempts. Try again in 15 minutes.",
-        )
+        self.assertRedirects(response, reverse("dashboard"))
 
         # Confirm the second user can still sign in
         response = self.client.post(
@@ -164,10 +227,7 @@ class LoginLockoutTests(TestCase):
         )
 
         self.assertEqual(attempt.failed_count, 1)
-        self.assertFalse(
-            attempt.blocked_until
-            and attempt.blocked_until > timezone.now()
-        )
+        self.assertIsNone(attempt.blocked_until)
 
     def test_dashboard_requires_login(self):
         # Try opening the dashboard without signing in
@@ -296,7 +356,7 @@ class LoginLockoutTests(TestCase):
         self.assertEqual(list(budget.sources.values()), [1])
         self.assertGreater(budget.resets_at, now)
 
-    def test_signin_automatically_prunes_idle_records_and_preserves_lockouts(self):
+    def test_signin_prunes_idle_records_including_legacy_lockouts(self):
         old = timezone.now() - timedelta(minutes=30)
         LoginAttempt.objects.create(email="stale@example.com", failed_count=1, first_failed_at=old)
         FailedSignIn.objects.create(email="stale@example.com", created_at=old)
@@ -308,7 +368,7 @@ class LoginLockoutTests(TestCase):
             self.fail_login("new@example.com")
         self.assertFalse(LoginAttempt.objects.filter(email="stale@example.com").exists())
         self.assertFalse(FailedSignIn.objects.filter(email="stale@example.com").exists())
-        self.assertTrue(LoginAttempt.objects.filter(email="blocked@example.com").exists())
+        self.assertFalse(LoginAttempt.objects.filter(email="blocked@example.com").exists())
 
 
     def test_cleanup_removes_stale_failures_and_idle_attempts(self):
@@ -349,8 +409,7 @@ class LoginLockoutTests(TestCase):
         self.assertFalse(LoginAttempt.objects.filter(email="successful@example.com").exists())
         self.assertTrue(LoginAttempt.objects.filter(email="recent@example.com").exists())
 
-    def test_cleanup_preserves_active_lockouts(self):
-        # Create an active lockout with old failures
+    def test_cleanup_removes_stale_legacy_lockout_records(self):
         LoginAttempt.objects.create(
             email="blocked@example.com",
             failed_count=5,
@@ -359,16 +418,7 @@ class LoginLockoutTests(TestCase):
         )
 
         cleanup_stale_attempts()
-
-        # The active lockout must remain
-        attempt = LoginAttempt.objects.get(
-            email="blocked@example.com"
-        )
-
-        self.assertGreater(
-            attempt.blocked_until,
-            timezone.now()
-        )
+        self.assertFalse(LoginAttempt.objects.filter(email="blocked@example.com").exists())
 
 
 
@@ -382,7 +432,7 @@ class LoginLockoutTests(TestCase):
 )
 class LoginConcurrencyTests(TransactionTestCase):
 
-    def test_simultaneous_failed_logins_trigger_lockout(self):
+    def test_simultaneous_failed_logins_do_not_lock_out_the_account(self):
         email = "concurrent@example.com"
 
         # Create a student account
@@ -432,25 +482,15 @@ class LoginConcurrencyTests(TransactionTestCase):
             FailedSignIn.objects.filter(email=email).count(),
             5,
         )
-        self.assertGreater(attempt.blocked_until, timezone.now())
+        self.assertIsNone(attempt.blocked_until)
 
-        # A correct password must not bypass the lockout
-        with patch("accounts.lockout.authenticate") as authenticate:
-            response = self.client.post(
-                reverse("sign_in"),
-                {
-                    "email": email,
-                    "password": "TestPassword123!",
-                },
-            )
-            authenticate.assert_not_called()
-
-        self.assertContains(
-            response,
-            "Too many attempts. Try again in 15 minutes.",
+        response = self.client.post(
+            reverse("sign_in"),
+            {"email": email, "password": "TestPassword123!"},
         )
+        self.assertRedirects(response, reverse("dashboard"))
 
-    def test_concurrent_requests_do_not_check_password_after_fifth_failure(self):
+    def test_concurrent_failures_are_checked_without_account_lockout(self):
         email = "last-attempt@example.com"
         for _ in range(4):
             self.client.post(reverse("sign_in"), {"email": email, "password": "wrong"})
@@ -469,8 +509,6 @@ class LoginConcurrencyTests(TransactionTestCase):
         second_password_check = Event()
         def check_password(*args, **kwargs):
             if authenticate.call_count == 1:
-                # The old SQLite path lets another password check enter before
-                # this failure is saved. A serialized path makes it wait.
                 second_password_check.wait(timeout=1)
             else:
                 second_password_check.set()
@@ -479,9 +517,10 @@ class LoginConcurrencyTests(TransactionTestCase):
         with patch("accounts.lockout.authenticate", side_effect=check_password) as authenticate:
             with ThreadPoolExecutor(max_workers=2) as executor:
                 results = list(executor.map(lambda _: attempt_login(), range(2)))
-        self.assertEqual(authenticate.call_count, 1)
-        self.assertEqual(sum("Too many attempts" in result for result in results), 1)
-        self.assertEqual(FailedSignIn.objects.filter(email=email).count(), 5)
+        self.assertEqual(authenticate.call_count, 2)
+        self.assertFalse(any("Too many attempts" in result for result in results))
+        self.assertEqual(FailedSignIn.objects.filter(email=email).count(), 6)
+        self.assertIsNone(LoginAttempt.objects.get(email=email).blocked_until)
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locks")
     def test_cleanup_waits_for_signin_without_deleting_its_active_record(self):

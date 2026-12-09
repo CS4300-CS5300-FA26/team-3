@@ -78,7 +78,7 @@ class PasswordResetViewTests(TestCase):
             self.assertContains(self.client.post(self.request_url, {"email": self.user.email}, follow=True), CONFIRMATION)
         self.assertEqual(len(mail.outbox), 5)
 
-    def test_completion_clears_lockout_preserves_budget_and_invalidates_sessions(self):
+    def test_completion_clears_failure_history_preserves_budget_and_invalidates_sessions(self):
         sessions = [Client(), Client()]
         for client in sessions:
             client.force_login(self.user)

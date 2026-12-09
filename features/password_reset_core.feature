@@ -1,6 +1,6 @@
 @issue_23
 Feature: Forgotten password reset core
-  Service-level checks cover password replacement, expiry and recovery from lockout.
+  Service-level checks cover password replacement, expiry and failure-history cleanup.
   Public pages are covered separately in password_recovery.feature.
 
   Background:
@@ -16,7 +16,7 @@ Feature: Forgotten password reset core
     When the password reset core receives a token older than 30 minutes
     Then the reset is refused and the old password still works
 
-  Scenario: Successful recovery clears the student's sign-in lockout
-    Given the student is locked out after five failed sign-ins
+  Scenario: Successful recovery clears the student's failed sign-in history
+    Given the student has recent failed sign-in history
     When the password reset core accepts matching new passwords
     Then the student can sign in only with the new password

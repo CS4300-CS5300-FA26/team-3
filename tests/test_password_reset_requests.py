@@ -83,12 +83,12 @@ class PasswordResetRequestTests(TestCase):
         self.assertEqual(len(mail.outbox), 0)
         self.assertEqual(get_user_model().objects.count(), 3)
 
-    def test_request_preserves_password_sessions_lockout_and_saved_data(self):
+    def test_request_preserves_password_sessions_failure_history_and_saved_data(self):
         from transactions.models import Transaction
 
         self.client.force_login(self.user)
         LoginAttempt.objects.create(email=self.user.email, failed_count=5,
-                                    first_failed_at=NOW, blocked_until=NOW + timedelta(minutes=15))
+                                    first_failed_at=NOW)
         FailedSignIn.objects.create(email=self.user.email, created_at=NOW)
         Transaction.objects.create(owner=self.user, kind="income", amount="80.00", date="2026-10-29")
         before = [list(model.objects.values()) for model in

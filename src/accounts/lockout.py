@@ -40,22 +40,25 @@ def claim_sign_in_request(remote_address):
         return True
 
 
+def admit_sign_in_request(request):
+    """Apply request limits before inspecting submitted credentials."""
+    if not claim_sign_in_request(request.META.get("REMOTE_ADDR", "")):
+        raise SignInRateLimited
+
+
 def cleanup_stale_attempts():
-    """Expire failure history and idle identities without clearing active locks."""
+    """Expire old failure history and idle sign-in identities."""
     now = timezone.now()
     cutoff = now - timedelta(minutes=15)
     with transaction.atomic():
-        # Match sign-in lock order: parent first, then failure history.
+        # Match sign-in lock order: identity row first, then failure history.
         LoginAttempt.objects.filter(
             Q(first_failed_at__isnull=True) | Q(first_failed_at__lte=cutoff),
-            Q(blocked_until__isnull=True) | Q(blocked_until__lte=now),
         ).delete()
         FailedSignIn.objects.filter(created_at__lte=cutoff).delete()
 
 
 def check_login(request, email, password):
-    if not claim_sign_in_request(request.META.get("REMOTE_ADDR", "")):
-        raise SignInRateLimited
     with transaction.atomic():
         if connection.vendor == "sqlite":
             # SQLite has no row locks. Take its write lock before reading so
@@ -65,16 +68,13 @@ def check_login(request, email, password):
         # Lock as part of the lookup: cleanup may delete an idle row before
         # this query, in which case get_or_create safely creates its replacement.
         attempt, _ = LoginAttempt.objects.select_for_update().get_or_create(email=email)
-        now = timezone.now()
-        if attempt.blocked_until and attempt.blocked_until > now:
-            return None, True
-
         user = authenticate(request, username=email, password=password)
+        # Clear any legacy account-wide lock written by an older application.
+        attempt.blocked_until = None
         if user is not None:
             FailedSignIn.objects.filter(email=email).delete()
             attempt.failed_count = 0
             attempt.first_failed_at = None
-            attempt.blocked_until = None
         else:
             now = timezone.now()
             cutoff = now - timedelta(minutes=15)
@@ -83,8 +83,6 @@ def check_login(request, email, password):
             attempt.failed_count = FailedSignIn.objects.filter(
                 email=email, created_at__gt=cutoff,
             ).count()
-            if attempt.failed_count >= 5:
-                attempt.blocked_until = now + timedelta(minutes=15)
             attempt.first_failed_at = now
         attempt.save()
         return user, False

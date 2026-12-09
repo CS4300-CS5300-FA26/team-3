@@ -11,6 +11,7 @@ class LoginAttempt(models.Model):
     email = models.CharField(max_length=254, unique=True)
     failed_count = models.PositiveIntegerField(default=0)
     first_failed_at = models.DateTimeField(null=True, blank=True)
+    # Legacy data only; sign-in no longer blocks an account based on this field.
     blocked_until = models.DateTimeField(null=True, blank=True)
 
 # Store the time of each failed sign in attempt

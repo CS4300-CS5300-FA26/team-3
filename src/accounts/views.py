@@ -23,7 +23,7 @@ from accounts import recovery
 from accounts.dashboard import drilldown_context, monthly_context
 from accounts.forms import SetPasswordForm, SignupForm
 from accounts.identity import normalize_email
-from accounts.lockout import SignInRateLimited, check_login
+from accounts.lockout import SignInRateLimited, admit_sign_in_request, check_login
 from accounts.models import LowBalanceThreshold
 from accounts.signup import send_signup_email
 from accounts.verification import complete_registration, email_from_verification_token
@@ -124,32 +124,32 @@ def sign_in(request):
         email = request.POST.get("email", "")
         password = request.POST.get("password", "")
 
+        # Count every request before parsing input so malformed emails cannot
+        # bypass source or shared sign-in budgets.
+        try:
+            admit_sign_in_request(request)
+        except SignInRateLimited:
+            response = render(request, "accounts/sign_in.html", {
+                "error": "Too many sign-in requests. Try again in a minute.",
+                "next": destination,
+            }, status=429)
+            response["Retry-After"] = "60"
+            return response
+
         # Normalize the email before authentication
         try:
             email = normalize_email(email)
         except ValidationError:
             email = None
 
-        # Check the login credentials and lockout status
+        # Check credentials only after the request has been admitted.
         if email is not None:
-            try:
-                user, blocked = check_login(request, email, password)
-            except SignInRateLimited:
-                response = render(request, "accounts/sign_in.html", {
-                    "error": "Too many sign-in requests. Try again in a minute.",
-                    "next": destination,
-                }, status=429)
-                response["Retry-After"] = "60"
-                return response
+            user, _ = check_login(request, email, password)
         else:
-            user, blocked = None, False
-
-        # Show the lockout message
-        if blocked:
-            error = "Too many attempts. Try again in 15 minutes."
+            user = None
 
         # Sign in if the credentials are correct
-        elif user is not None:
+        if user is not None:
             login(request, user)
             return redirect(destination)
 

@@ -23,18 +23,21 @@ def reset_account(context):
     context.reset_token = default_token_generator.make_token(context.reset_user)
 
 
-@given("the student is locked out after five failed sign-ins")
-def lock_student(context):
-    from django.test import Client
-    from django.urls import reverse
+@given("the student has recent failed sign-in history")
+def record_signin_failures(context):
+    from django.utils import timezone
+    from accounts.models import FailedSignIn, LoginAttempt
 
-    client = Client()
-    for _ in range(5):
-        client.post(reverse("sign_in"), {"email": context.reset_user.email, "password": "wrong"})
-    response = client.post(reverse("sign_in"), {
-        "email": context.reset_user.email, "password": OLD_PASSWORD,
-    })
-    assert "Too many attempts" in response.content.decode()
+    now = timezone.now()
+    LoginAttempt.objects.create(
+        email=context.reset_user.email,
+        failed_count=5,
+        first_failed_at=now,
+    )
+    FailedSignIn.objects.bulk_create([
+        FailedSignIn(email=context.reset_user.email, created_at=now)
+        for _ in range(5)
+    ])
 
 
 @when("the password reset core accepts matching new passwords")

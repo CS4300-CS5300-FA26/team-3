@@ -16,7 +16,7 @@ Feature: Remove the public Django admin login in production
   Scenario: Normal sign-in remains protected
     Given BudgetWise is running with production settings
     When a student signs in through "/sign-in/"
-    Then the existing rate limits and lockout still apply
+    Then the source and shared request limits still apply
 
   Scenario: Development admin remains available
     Given BudgetWise is running with local development settings
