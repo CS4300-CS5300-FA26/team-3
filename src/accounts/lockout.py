@@ -54,7 +54,6 @@ def cleanup_stale_attempts():
 
 
 def check_login(request, email, password):
-    # REMOTE_ADDR comes from the server/API Gateway, never a forwarded header.
     if not claim_sign_in_request(request.META.get("REMOTE_ADDR", "")):
         raise SignInRateLimited
     with transaction.atomic():

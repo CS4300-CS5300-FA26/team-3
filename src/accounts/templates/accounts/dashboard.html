@@ -162,7 +162,7 @@
 {% include "transactions/spending_details_script.html" %}
 {% include "transactions/expense_script.html" %}
 {% include "transactions/dialog_script.html" %}
-<script>
+<script {% csp_nonce_attr %}>
     // The form stays available without JavaScript. Refreshes reuse server-validated values.
     function initializeTransactionFilters() {
         const toggle = document.getElementById('transaction-filter-toggle');

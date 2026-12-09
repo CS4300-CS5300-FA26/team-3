@@ -22,7 +22,7 @@ src/
 ├── budgetwise/                   Settings and root URLs
 │   └── db/aurora/                PostgreSQL IAM backend
 ├── transactions/                 Transaction recording/editing/deletion and category totals
-└── lambda_entry.py               API Gateway/Lambda adapter
+└── lambda_entry.py               API Gateway adapter, trusted visitor IP, production security headers
 tests/                            Unit and integration tests
 features/                         Behave acceptance scenarios by issue
 .github/dependabot.yml            Weekly Python and GitHub Actions update PRs

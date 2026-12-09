@@ -1,4 +1,4 @@
-<style>
+<style {% csp_nonce_attr %}>
     main { box-sizing: border-box; width: 94%; max-width: 1340px; margin: 32px auto; padding: 0; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     h1 { margin: 0; }
@@ -38,8 +38,7 @@
     .category-link:hover, .category-link:focus-visible { background: #e9efe6; border-radius: 6px; }
     .category-name, .category-amount { min-width: 0; overflow-wrap: anywhere; }
     .category-amount { text-align: right; font-variant-numeric: tabular-nums; }
-    .bar-track { height: 14px; border-radius: 4px; background: #e2e8df; overflow: hidden; }
-    .bar { height: 100%; background: #28613a; border-radius: 4px; }
+    .bar-track { width: 100%; min-width: 0; fill: #28613a; height: 14px; border-radius: 4px; background: #e2e8df; overflow: hidden; }
     .spending-explanation-action { margin: 0; padding: 0; border: 0; background: transparent; }
     .spending-explanation-action > button { padding: 6px 14px; font-size: 15px; }
     .spending-chart { display: block; width: 100%; height: auto; overflow: visible; }

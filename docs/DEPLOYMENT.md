@@ -20,12 +20,8 @@ format 2.0 and invokes the `live` alias of Lambda function `budgetwise` in
 | Temporary storage | 512 MB |
 | Package | ZIP |
 
-API Gateway also has a 30-second integration timeout.
-[`src/lambda_entry.py`](../src/lambda_entry.py) adapts requests through Mangum,
-disables Django debug output, restricts the host to `budget-wise.dev`, and
-requires HTTPS and secure cookies. It also disables Django admin before the URL
-configuration loads, so `/admin/` and `/admin/login/` return 404 in production;
-local development retains the admin route. Application dates use `America/Denver`.
+API Gateway times out after 30 seconds. The [Lambda entry point](../src/lambda_entry.py)
+applies production settings and disables the public Django admin.
 
 ## Environment configuration
 
@@ -42,6 +38,7 @@ Keep keys and database hostnames out of source control.
 | `DB_USER` | `budgetwise_app` |
 | `AWS_REGION` | `us-east-1` (provided by Lambda) |
 | `RESEND_API_KEY` | Sending-only key restricted to `budget-wise.dev` |
+| `BUDGETWISE_ORIGIN_AUTH` | Shared secret for the Cloudflare request-header rule below. |
 | `SIGNUP_BASE_URL` | Account email link origin; defaults to `https://budget-wise.dev` |
 | `OPENAI_API_KEY` | Application key shared by spending explanations and receipt scanning |
 | `OPENAI_SPENDING_SUMMARY_MODEL` | Optional; defaults to `gpt-6-luna` |
@@ -49,17 +46,37 @@ Keep keys and database hostnames out of source control.
 
 The GitHub AI-review secret is separate from the application's OpenAI key.
 Leave `OPENAI_RESPONSES_URL` unset to use the standard OpenAI endpoint.
+Spending explanations allow 10 seconds for the provider call. Receipt scans allow
+20 seconds, disable SDK retries and send `store=False` to the provider.
+Keep receipt uploads within 4 MiB to leave room for base64 encoding in
+Lambda’s 6 MB synchronous payload limit.
 
-Spending explanations use a 10-second provider timeout; receipt scans use
-20 seconds. Both share the HTTP request budget with database and application
-processing. Each feature has a separate database-backed limit of five requests
-per student and 100 overall per rolling hour; failed provider calls count.
+## Cloudflare and browser security
 
-Receipt uploads accept JPEG, PNG and WebP images up to 4 MiB and 20 million
-pixels. The size limit leaves room for base64 encoding within Lambda's
-[6 MB synchronous request limit](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html).
-Images use temporary files that are removed after processing; there is no receipt
-archive. The scanner disables automatic SDK retries and sets `store=False`.
+Keep **Always Use HTTPS** on for `budget-wise.dev`. Bypass caching and HTML
+rewrites for Django pages so each CSP nonce reaches the browser with its page.
+
+1. Deploy the header-stripping Lambda version with `BUDGETWISE_ORIGIN_AUTH` unset.
+2. For `http.host eq "budget-wise.dev"`, use Cloudflare **Set static** to overwrite
+   `x-budgetwise-origin-auth` with a random secret. Preserve `CF-Connecting-IP`.
+3. Set the same secret on Lambda, publish via CD, and verify the public sign-in page.
+
+With the secret configured, CD checks that the candidate returns HTTP 403
+without the header and serves sign-in with it before promoting the version.
+
+To roll back origin authentication while keeping the current code, clear
+`BUDGETWISE_ORIGIN_AUTH` on the unpublished Lambda configuration, redeploy
+through CD, and verify public sign-in before disabling the Cloudflare rule.
+During this window, limits use the API Gateway source address, so visitors
+behind one edge can share a budget.
+
+To rotate the secret, schedule a maintenance window and retain the old secret
+and live version until sign-in succeeds. Stage the new value on Lambda, set
+the same value in the Cloudflare rule, then run CD. The old live version
+returns HTTP 403 after the rule changes until CD promotes the matching version.
+If the deployment fails, confirm which version is live and restore its matching
+Cloudflare value. Restore that value on the unpublished Lambda configuration
+before retrying. Keep both secrets out of logs.
 
 ## Database
 
@@ -138,9 +155,19 @@ Application logs are in `/aws/lambda/budgetwise`. The public deployment probe
 follows the root redirect to sign-in and uses
 `BudgetWise-Deployment-Check/1.0` as its user agent for Cloudflare compatibility.
 
-CD reports the previous Lambda version. For a code rollback, point `live` back
-to that version in Lambda's Aliases tab. CD uses revision checks and reads back
-ambiguous alias updates to avoid overwriting another change.
+CD uses revision checks and reads back ambiguous alias updates to avoid
+overwriting another change. It reports the previous Lambda version.
+Before a manual code rollback, check
+which origin secret that published version expects. If it matches the active
+Cloudflare rule, point `live` to that version in Lambda's Aliases tab. If the
+version expects an older secret or predates origin authentication, keep the
+current secret on Cloudflare and Lambda. Revert the application change through
+the normal PR and CD workflow, preserving origin authentication.
+
+After either rollback, open `https://budget-wise.dev/sign-in/` in a signed-out
+browser and confirm it returns HTTP 200 and displays the BudgetWise sign-in
+form. If it returns 403, check which version `live` serves and confirm its
+origin secret matches the Cloudflare rule.
 
 Alias rollback does not undo migrations. Keep schema changes compatible with
 the previous application version. Aurora backups provide a separate data-recovery

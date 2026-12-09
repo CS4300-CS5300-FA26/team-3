@@ -116,7 +116,7 @@ class DashboardExplorationTests(TestCase):
         response = self.client.get(reverse("spending_by_category"), {"month": "2026-11"})
         self.assertContains(response, "25.00%")
         self.assertContains(response, "75.00%")
-        self.assertContains(response, 'style="width: 25.00%"')
+        self.assertContains(response, '<rect width="25.00%"')
 
     def test_cutoff_keeps_future_records_in_budget_without_warning(self):
         self.entry("10.25", "2026-11-16")

@@ -170,8 +170,17 @@ class PasswordResetViewTests(TestCase):
         for index in range(30):
             response = self.client.post(self.request_url, {"email": f"unknown{index}@uccs.edu"},
                                         REMOTE_ADDR="192.0.2.1", HTTP_X_FORWARDED_FOR=f"192.0.2.{index}", follow=True)
-            self.assertContains(response, CONFIRMATION)
+            if index < 10:
+                self.assertContains(response, CONFIRMATION)
+            else:
+                self.assertContains(response, "Please try again later", status_code=429)
         self.assertEqual(PasswordResetRateLimit.objects.count(), 10)
+
+    def test_limited_request_redisplays_only_the_email_field_length(self):
+        field_value = "x" * 150
+        with patch("accounts.recovery.claim_recovery_request", return_value=False):
+            response = self.client.post(self.request_url, {"email": field_value + "x"})
+        self.assertContains(response, f'value="{field_value}"', status_code=429)
 
     def test_global_limit_bounds_distinct_sources_and_addresses_and_expires(self):
         from accounts.models import PasswordResetBudget
@@ -236,13 +245,14 @@ class RecoveryAdmissionConcurrencyTests(TransactionTestCase):
                         barrier.wait(timeout=10)
                         source = f"192.0.2.{index}" if state == "global" else "192.0.2.1"
                         response = Client().post(url, {"email": f"unknown{index}@uccs.edu"}, REMOTE_ADDR=source)
-                        return response.status_code, response.url
+                        return response.status_code, response.headers.get("Location")
                     finally:
                         connections.close_all()
 
                 with patch("accounts.recovery.timezone.now", return_value=now), ThreadPoolExecutor(max_workers=workers) as executor:
                     results = list(executor.map(submit, range(workers)))
-                self.assertEqual(results, [(302, reverse("accounts:reset_sent"))] * workers)
                 expected = {"new": 10, "source": 1, "global": 4, "expired": 10}[state]
+                self.assertCountEqual(results, [(302, reverse("accounts:reset_sent"))] * expected
+                                      + [(429, None)] * (workers - expected))
                 self.assertEqual(PasswordResetRateLimit.objects.count(), expected)
                 self.assertEqual(PasswordResetBudget.objects.count(), 1)
