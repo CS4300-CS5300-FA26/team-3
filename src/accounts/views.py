@@ -40,11 +40,14 @@ def signup(request):
     form = SignupForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         try:
-            send_signup_email(form.cleaned_data["email"], request.META.get("REMOTE_ADDR", ""))
+            admitted = send_signup_email(form.cleaned_data["email"], request.META.get("REMOTE_ADDR", ""))
         except (SMTPException, OSError):
             form.add_error(None, "Unable to send email right now. Please try again later.")
         else:
-            return redirect("accounts:check_email")
+            if admitted:
+                return redirect("accounts:check_email")
+            form.add_error(None, recovery.RETRY_LATER)
+            return render(request, "accounts/registration.html", {"signup": True, "form": form}, status=429)
     return render(request, "accounts/registration.html", {"signup": True, "form": form})
 
 
@@ -185,9 +188,11 @@ def account_settings(request):
     action = request.POST.get("action", "threshold")
     if request.method == "POST" and action == "reset_password":
         # The recipient is always the session identity, never submitted form data.
-        recovery.send_recovery_email(request.user.email, request.META.get("REMOTE_ADDR", ""))
-        messages.info(request, "Password reset requested. Check your email for instructions.",
-                      extra_tags="password_reset")
+        if recovery.send_recovery_email(request.user.email, request.META.get("REMOTE_ADDR", "")):
+            messages.info(request, "Password reset requested. Check your email for instructions.",
+                          extra_tags="password_reset")
+        else:
+            messages.warning(request, recovery.RETRY_LATER, extra_tags="password_reset")
         return redirect("account_settings")
     if request.method == "POST" and action != "threshold":
         return HttpResponseBadRequest("Unknown account action.")

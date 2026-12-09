@@ -1,12 +1,13 @@
 {% extends "accounts/base.html" %}
 {% block title %}Password recovery | BudgetWise{% endblock %}
 {% block extra_style %}
-    <style>.reset-field { margin-bottom: 20px; }</style>
+    <style {% csp_nonce_attr %}>.reset-field { margin-bottom: 20px; }</style>
 {% endblock %}
 {% block content %}
     {% if request_reset %}
         <h1>Forgot password</h1>
         <p>Enter your account email to request a password reset link.</p>
+        {% if retry_later %}<p class="errorlist" role="alert">{{ retry_later }}</p>{% endif %}
         <form method="post">
             {% csrf_token %}
             {{ form.as_p }}

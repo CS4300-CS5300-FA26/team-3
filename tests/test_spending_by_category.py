@@ -79,8 +79,8 @@ class SpendingByCategoryTests(TestCase):
 
         self.assertEqual(widths, ["100.00", "18.46", "9.23"])
         html = response.content.decode()
-        self.assertIn('style="width: 78.31%"', html)
-        self.assertIn('style="width: 7.23%"', html)
+        self.assertIn('<rect width="78.31%"', html)
+        self.assertIn('<rect width="7.23%"', html)
 
     def test_page_lists_each_category_with_its_total_in_order(self):
         html = self.view().content.decode()

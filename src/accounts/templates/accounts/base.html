@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}BudgetWise{% endblock %}</title>
-    <style>
+    <style {% csp_nonce_attr %}>
         body {
             margin: 0;
             background: #f6f7f2;
@@ -91,7 +91,7 @@
         {% include "accounts/navigation.html" %}
     </header>
     <main id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
-    <script>
+    <script {% csp_nonce_attr %}>
         document.querySelectorAll('button[data-pending-label]').forEach((button) => {
             const form = button.form;
             const label = button.textContent;

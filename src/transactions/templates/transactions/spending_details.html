@@ -27,7 +27,7 @@
     <tr>
         <th scope="row"><a href="{% url 'dashboard' %}?month={{ selected_month }}&amp;period=selected_month&amp;kind=expense&amp;category={{ row.category|urlencode }}#history"><span>{{ row.category }}</span></a></th>
         <td>${{ row.total|floatformat:2 }}</td>
-        <td><span>{{ row.share }}%<span class="visually-hidden"> of total spending</span></span><span class="share-track" aria-hidden="true"><span style="width: {{ row.share }}%"></span></span></td>
+        <td><span>{{ row.share }}%<span class="visually-hidden"> of total spending</span></span><svg class="share-track" aria-hidden="true"><rect width="{{ row.share }}%" height="100%" rx="4"/></svg></td>
     </tr>{% endfor %}</tbody>
 </table>
 {% else %}<p>No expenses in this period</p>{% endif %}

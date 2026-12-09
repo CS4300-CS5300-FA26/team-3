@@ -1,4 +1,4 @@
-<script>
+<script {% csp_nonce_attr %}>
 (() => {
     const dialog = document.getElementById('transaction-dialog');
     if (!dialog.showModal) return; // Ordinary route links remain the fallback.
